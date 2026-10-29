@@ -3,3 +3,13 @@ __pycache__/
 *.py[cod]
 .vscode/
 *.log
+.DS_Store
+.superpowers/
+work/
+outputs/
+*.bin
+*.elf
+*.map
+*.zip
+*.tar.gz
+max86140-max86141.pdf

@@ -42,21 +42,20 @@ uint16_t Max86141Runner::wavelength(uint8_t led) {
     return led <= 3 ? wavelengths[led] : 0;
 }
 
-bool Max86141Runner::finishShutdown(Print &out) {
+bool Max86141Runner::finishShutdown(Print &out, ShutdownVerification verification) {
     streaming_ = false;
     activeLed_ = 0;
     if (!transportStarted_) return true;
+    if (verification == ShutdownVerification::RequestOnly) {
+        requestShutdown();
+        out.println("SHUTDOWN request only; unverified before sensor 1V8");
+        return true;
+    }
     // setShutdown requires successful identification. Still request shutdown on
     // a wrong/absent part with a raw transaction, without trusting its identity.
     MAX86141Status status = device_.setShutdown(true);
     if (transportStarted_ && status == Status::NotInitialized) {
-        spi_.beginTransaction(SPISettings(SPI_CLOCK_HZ, MSBFIRST, SPI_MODE0));
-        digitalWrite(NIRS_CS, LOW);
-        spi_.transfer(REG_SYSTEM_CONTROL);
-        spi_.transfer(SPI_WRITE_COMMAND);
-        spi_.transfer(SYSTEM_SHUTDOWN);
-        digitalWrite(NIRS_CS, HIGH);
-        spi_.endTransaction();
+        requestShutdown();
         return true; // Request only: communication cannot be confirmed here.
     }
     if (status != Status::Ok) {
@@ -76,6 +75,16 @@ bool Max86141Runner::finishShutdown(Print &out) {
         return false;
     }
     return true;
+}
+
+void Max86141Runner::requestShutdown() {
+    spi_.beginTransaction(SPISettings(SPI_CLOCK_HZ, MSBFIRST, SPI_MODE0));
+    digitalWrite(NIRS_CS, LOW);
+    spi_.transfer(REG_SYSTEM_CONTROL);
+    spi_.transfer(SPI_WRITE_COMMAND);
+    spi_.transfer(SYSTEM_SHUTDOWN);
+    digitalWrite(NIRS_CS, HIGH);
+    spi_.endTransaction();
 }
 
 bool Max86141Runner::safetyOk(Print &out) {
@@ -303,7 +312,7 @@ bool Max86141Runner::check(MAX86141Status status, Print &out) {
 }
 
 bool Max86141Runner::beginTransport(Print &out) {
-    if (transportStarted_) return finishShutdown(out);
+    if (transportStarted_) return finishShutdown(out, ShutdownVerification::RequestOnly);
     digitalWrite(PPG_CS, HIGH);
     digitalWrite(ECG_CS, HIGH);
     digitalWrite(NIRS_CS, HIGH);
@@ -375,7 +384,7 @@ bool Max86141Runner::beginTransport(Print &out) {
     out.printf("SPI_CS_CONTROL ppg_gpio10=%d ecg_gpio15=%d\n",
                ppgCsAfterOutput, ecgCsAfterOutput);
     transportStarted_ = true;
-    const bool shutdownOk = finishShutdown(out);
+    const bool shutdownOk = finishShutdown(out, ShutdownVerification::RequestOnly);
     out.printf("SPI_CS_STAGE shutdown=%d\n", digitalRead(NIRS_CS));
     return shutdownOk;
 }

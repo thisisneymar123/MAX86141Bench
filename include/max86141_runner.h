@@ -44,10 +44,14 @@ class Max86141Runner {
     static uint16_t wavelength(uint8_t led);
 
  private:
+    enum class ShutdownVerification { RequestOnly, VerifyReadback };
+
     bool safetyOk(Print &out);
     uint8_t diagnosticPartRead(uint32_t clockHz, uint8_t command);
     bool diagnosticBiasedRead(Print &out);
-    bool finishShutdown(Print &out);
+    bool finishShutdown(Print &out,
+                        ShutdownVerification verification = ShutdownVerification::VerifyReadback);
+    void requestShutdown();
     bool fail(const char *reason, Print &out);
     bool check(MAX86141Status status, Print &out);
     bool configureLed(uint8_t led, Print &out);
