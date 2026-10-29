@@ -1,0 +1,77 @@
+#ifndef MAX86141_RUNNER_H
+#define MAX86141_RUNNER_H
+
+#include <Arduino.h>
+#include <SPI.h>
+#include <MAX86141.h>
+#include "test_logic.h"
+
+class Max86141Runner {
+ public:
+    using SafetyCheck = bool (*)(Print *out);
+
+    static constexpr uint32_t SPI_CLOCK_HZ = 1000000UL;
+    static constexpr uint32_t CAPTURE_MS = 2000;
+    static constexpr uint32_t POLL_MS = 10;
+    static constexpr uint32_t SETTLE_MS = 250;
+    static constexpr uint16_t RESET_TIMEOUT_MS = 20;
+    static constexpr uint16_t TEMPERATURE_TIMEOUT_MS = 100;
+    static constexpr uint8_t LED_PA = 0x08;
+
+    Max86141Runner();
+    bool beginTransport(Print &out);
+    bool diagnoseMiso(Print &out, const char *phase);
+    bool diagnosePassivePins(Print &out, const char *phase, uint16_t holdDownMs,
+                             SafetyCheck health);
+    bool cableLoopback(Print &out, SafetyCheck health);
+    bool diagnoseGpioId(Print &out, SafetyCheck health);
+    void endTransport();
+    void invalidateProbe();
+    void setSafetyCheck(SafetyCheck check) { safetyCheck_ = check; }
+    bool probe(Print &out);
+    bool captureLed(uint8_t led, CaptureStats &stats, Print &out);
+    bool startStream(uint8_t led, uint16_t seconds, Print &out);
+    void pollStream(Print &out);
+    bool stop(Print &out);
+    void abortOutput();
+    bool streaming() const { return streaming_; }
+    bool transportStarted() const { return transportStarted_; }
+    bool ready() const { return probePassed_; }
+    bool digitalPassed() const { return identityPassed_; }
+    bool resetConfigurationPassed() const { return resetConfigurationPassed_; }
+    bool lastSucceeded() const { return lastSucceeded_; }
+    const char *lastStatus() const { return lastStatus_; }
+    static uint16_t wavelength(uint8_t led);
+
+ private:
+    bool safetyOk(Print &out);
+    uint8_t diagnosticPartRead(uint32_t clockHz, uint8_t command);
+    bool diagnosticBiasedRead(Print &out);
+    bool finishShutdown(Print &out);
+    bool fail(const char *reason, Print &out);
+    bool check(MAX86141Status status, Print &out);
+    bool configureLed(uint8_t led, Print &out);
+    bool readSamples(CaptureStats &stats, Print &out, bool emit);
+    bool printHeader(Print &out);
+    bool finishAcquisition(CaptureStats &stats, Print &out);
+    SPIClass spi_;
+    MAX86141 device_;
+    MAX86141FifoItem items_[128];
+    CaptureStats streamStats_;
+    bool transportStarted_ = false;
+    bool probePassed_ = false;
+    bool identityPassed_ = false;
+    bool resetConfigurationPassed_ = false;
+    bool streaming_ = false;
+    bool lastSucceeded_ = false;
+    const char *lastStatus_ = "not probed";
+    uint8_t activeLed_ = 0;
+    uint8_t nextChannel_ = 1;
+    uint32_t acquisitionStart_ = 0;
+    uint32_t streamStart_ = 0;
+    uint32_t streamDuration_ = 0;
+    uint32_t lastPoll_ = 0;
+    bool streamSettling_ = false;
+    SafetyCheck safetyCheck_ = nullptr;
+};
+#endif

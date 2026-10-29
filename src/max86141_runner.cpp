@@ -1,0 +1,636 @@
+#include "max86141_runner.h"
+#include "board_pins.h"
+#include "gpio_spi_id.h"
+#include "driver/gpio.h"
+#include "soc/gpio_reg.h"
+#include "soc/io_mux_reg.h"
+#include "soc/soc.h"
+#include <stdio.h>
+
+using namespace max86141;
+
+namespace {
+class DiscardOutput : public Print {
+ public:
+    size_t write(uint8_t) override { return 1; }
+    size_t write(const uint8_t *, size_t size) override { return size; }
+};
+
+class GpioIdPort {
+ public:
+    void cs(bool high) { drive(NIRS_CS, high); }
+    void clock(bool high) { drive(SENSOR_SCLK, high); }
+    void mosi(bool high) { drive(SENSOR_MOSI, high); }
+    void waitUs(uint16_t duration) { delayMicroseconds(duration); }
+    bool miso() { return digitalRead(SENSOR_MISO) == HIGH; }
+    void resetCheck() { valid_ = true; }
+    bool valid() const { return valid_; }
+
+ private:
+    void drive(uint8_t pin, bool high) {
+        digitalWrite(pin, high ? HIGH : LOW);
+        if ((digitalRead(pin) == HIGH) != high) valid_ = false;
+    }
+    bool valid_ = true;
+};
+}
+
+Max86141Runner::Max86141Runner() : spi_(FSPI), device_(NIRS_CS, spi_, SPI_CLOCK_HZ) {}
+
+uint16_t Max86141Runner::wavelength(uint8_t led) {
+    static const uint16_t wavelengths[] = {0, 660, 770, 850};
+    return led <= 3 ? wavelengths[led] : 0;
+}
+
+bool Max86141Runner::finishShutdown(Print &out) {
+    streaming_ = false;
+    activeLed_ = 0;
+    if (!transportStarted_) return true;
+    // setShutdown requires successful identification. Still request shutdown on
+    // a wrong/absent part with a raw transaction, without trusting its identity.
+    MAX86141Status status = device_.setShutdown(true);
+    if (transportStarted_ && status == Status::NotInitialized) {
+        spi_.beginTransaction(SPISettings(SPI_CLOCK_HZ, MSBFIRST, SPI_MODE0));
+        digitalWrite(NIRS_CS, LOW);
+        spi_.transfer(REG_SYSTEM_CONTROL);
+        spi_.transfer(SPI_WRITE_COMMAND);
+        spi_.transfer(SYSTEM_SHUTDOWN);
+        digitalWrite(NIRS_CS, HIGH);
+        spi_.endTransaction();
+        return true; // Request only: communication cannot be confirmed here.
+    }
+    if (status != Status::Ok) {
+        lastSucceeded_ = false;
+        probePassed_ = false;
+        lastStatus_ = "shutdown request failed";
+        out.println("FAIL shutdown request; power off and inspect wiring");
+        return false;
+    }
+    uint8_t actual = 0;
+    status = device_.readRegister(REG_SYSTEM_CONTROL, actual);
+    if (status != Status::Ok || !(actual & SYSTEM_SHUTDOWN)) {
+        lastSucceeded_ = false;
+        probePassed_ = false;
+        lastStatus_ = "shutdown readback failed";
+        out.println("FAIL shutdown readback; power off and inspect wiring");
+        return false;
+    }
+    return true;
+}
+
+bool Max86141Runner::safetyOk(Print &out) {
+    if (!safetyCheck_ || safetyCheck_(&out)) return true;
+    lastStatus_ = "NIRS power safety check failed";
+    lastSucceeded_ = false;
+    probePassed_ = false;
+    streaming_ = false;
+    return false;
+}
+
+uint8_t Max86141Runner::diagnosticPartRead(uint32_t clockHz, uint8_t command) {
+    spi_.beginTransaction(SPISettings(clockHz, MSBFIRST, SPI_MODE0));
+    digitalWrite(NIRS_CS, LOW);
+    spi_.transfer(REG_PART_ID);
+    spi_.transfer(command);
+    const uint8_t part = spi_.transfer(0x00);
+    digitalWrite(NIRS_CS, HIGH);
+    spi_.endTransaction();
+    return part;
+}
+
+bool Max86141Runner::diagnoseGpioId(Print &out, SafetyCheck health) {
+    if (transportStarted_ || streaming_ || !health || !health(&out)) return false;
+    digitalWrite(PPG_CS, HIGH);
+    digitalWrite(ECG_CS, HIGH);
+    pinMode(PPG_CS, OUTPUT);
+    pinMode(ECG_CS, OUTPUT);
+    digitalWrite(NIRS_CS, HIGH);
+    pinMode(NIRS_CS, OUTPUT);
+    digitalWrite(SENSOR_SCLK, LOW);
+    digitalWrite(SENSOR_MOSI, LOW);
+    pinMode(SENSOR_SCLK, OUTPUT);
+    pinMode(SENSOR_MOSI, OUTPUT);
+    pinMode(SENSOR_MISO, INPUT);
+    if (digitalRead(NIRS_CS) != HIGH) {
+        endTransport();
+        return fail("IDCHECK CS cannot be driven HIGH", out);
+    }
+    const gpio_num_t misoPin = static_cast<gpio_num_t>(SENSOR_MISO);
+    const gpio_pull_mode_t pulls[] = {GPIO_FLOATING, GPIO_PULLUP_ONLY, GPIO_PULLDOWN_ONLY};
+    const char *biasNames[] = {"none", "up", "down"};
+    const uint16_t halfPeriods[] = {10, 100};
+    GpioIdPort port;
+    bool healthy = true;
+    uint8_t readableGroups = 0;
+    for (uint8_t mode = 0; mode < 2 && healthy; ++mode) {
+        for (const uint16_t halfPeriod : halfPeriods) {
+            if (!healthy) break;
+            for (uint8_t bias = 0; bias < 3 && healthy; ++bias) {
+                uint8_t matches = 0;
+                for (uint8_t trial = 1; trial <= 3 && healthy; ++trial) {
+                    healthy = health(&out) && gpio_set_pull_mode(misoPin, pulls[bias]) == ESP_OK;
+                    if (!healthy) break;
+                    delayMicroseconds(50);
+                    port.resetCheck();
+                    const maxdiag::IdRead read = maxdiag::readPartId(port, halfPeriod, mode != 0);
+                    healthy = port.valid() && digitalRead(NIRS_CS) == HIGH && health(&out);
+                    if (!healthy) break;
+                    if (read.part == PART_ID_MAX86141) ++matches;
+                    out.printf("IDCHECK gpio mode=%u half_us=%u bias=%s trial=%u rx=%02X,%02X,%02X part=0x%02X\n",
+                               mode ? 3 : 0, halfPeriod, biasNames[bias], trial,
+                               read.addressRx, read.commandRx, read.part, read.part);
+                }
+                if (healthy && matches == 3) ++readableGroups;
+            }
+        }
+    }
+    const bool restored = gpio_set_pull_mode(misoPin, GPIO_FLOATING) == ESP_OK;
+    endTransport();
+    if (!healthy || !restored || !health(&out))
+        return fail("IDCHECK GPIO/output/power safety check failed", out);
+    out.printf("IDCHECK readable_groups=%u/12; diagnostic_only; successful full probe still required\n",
+               readableGroups);
+    return readableGroups != 0;
+}
+
+bool Max86141Runner::cableLoopback(Print &out, SafetyCheck health) {
+    if (transportStarted_ || streaming_ || !health) return false;
+    pinMode(SENSOR_SCLK, INPUT);
+    pinMode(NIRS_CS, INPUT);
+    pinMode(SENSOR_MOSI, INPUT);
+    pinMode(SENSOR_MISO, INPUT);
+    const gpio_num_t mosiPin = static_cast<gpio_num_t>(SENSOR_MOSI);
+    const gpio_num_t misoPin = static_cast<gpio_num_t>(SENSOR_MISO);
+    const bool misoFloating = gpio_set_pull_mode(misoPin, GPIO_FLOATING) == ESP_OK;
+    uint8_t mosiObserved = 0, misoObserved = 0;
+    bool healthy = misoFloating;
+    const uint8_t pattern = 0x59;
+    for (int8_t bit = 7; bit >= 0 && healthy; --bit) {
+        const gpio_pull_mode_t mode = (pattern & (1U << bit)) ?
+            GPIO_PULLUP_ONLY : GPIO_PULLDOWN_ONLY;
+        const gpio_pull_mode_t oppositeMode = (pattern & (1U << bit)) ?
+            GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY;
+        healthy = gpio_set_pull_mode(mosiPin, mode) == ESP_OK;
+        delay(5);
+        // Precharge opposite to the steady sender to reject capacitive pickup.
+        healthy = healthy && gpio_set_pull_mode(misoPin, oppositeMode) == ESP_OK;
+        delay(1);
+        const bool floating = gpio_set_pull_mode(misoPin, GPIO_FLOATING) == ESP_OK;
+        healthy = healthy && floating;
+        delay(5);
+        mosiObserved = (mosiObserved << 1) | (digitalRead(SENSOR_MOSI) == HIGH);
+        misoObserved = (misoObserved << 1) | (digitalRead(SENSOR_MISO) == HIGH);
+        healthy = healthy && health(nullptr);
+    }
+    const bool mosiRestored = gpio_set_pull_mode(mosiPin, GPIO_FLOATING) == ESP_OK;
+    const bool misoRestored = gpio_set_pull_mode(misoPin, GPIO_FLOATING) == ESP_OK;
+    if (!healthy || !mosiRestored || !misoRestored || !health(&out)) {
+        endTransport();
+        return fail("cable input-bias diagnostic API/safety error", out);
+    }
+    const bool matched = mosiObserved == pattern && misoObserved == pattern;
+    out.printf("CABLE expected=0x%02X MOSI=0x%02X MISO=0x%02X %s; signal_loopback_only\n",
+               pattern, mosiObserved, misoObserved, matched ? "PASS" : "FAIL");
+    return matched;
+}
+
+bool Max86141Runner::diagnosticBiasedRead(Print &out) {
+    if (!transportStarted_ || streaming_ || !safetyOk(out)) return false;
+    const gpio_num_t pin = static_cast<gpio_num_t>(SENSOR_MISO);
+    const esp_err_t upResult = gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY);
+    delay(1);
+    const int upPin = digitalRead(SENSOR_MISO);
+    const bool upReady = upResult == ESP_OK && digitalRead(NIRS_CS) == HIGH;
+    const uint8_t upRead = upReady ? diagnosticPartRead(100000UL, SPI_READ_COMMAND) : 0;
+    const esp_err_t downResult = gpio_set_pull_mode(pin, GPIO_PULLDOWN_ONLY);
+    delay(1);
+    const int downPin = digitalRead(SENSOR_MISO);
+    const bool downReady = downResult == ESP_OK && digitalRead(NIRS_CS) == HIGH;
+    const uint8_t downRead = downReady ? diagnosticPartRead(100000UL, SPI_READ_COMMAND) : 0;
+    const esp_err_t restoreResult = gpio_set_pull_mode(pin, GPIO_FLOATING);
+    if (!upReady || !downReady || restoreResult != ESP_OK || digitalRead(NIRS_CS) != HIGH) {
+        endTransport();
+        return fail("biased SPI diagnostic API/CS error", out);
+    }
+    if (!safetyOk(out)) return false;
+    out.printf("SPI_BIAS up_pin=%d up_read=0x%02X down_pin=%d down_read=0x%02X; inference_only\n",
+               upPin, upRead, downPin, downRead);
+    return true;
+}
+
+bool Max86141Runner::diagnosePassivePins(Print &out, const char *phase,
+                                       uint16_t holdDownMs, SafetyCheck health) {
+    if (transportStarted_ || streaming_ || holdDownMs > 5000 || !health) return false;
+    pinMode(SENSOR_SCLK, INPUT);
+    pinMode(SENSOR_MOSI, INPUT);
+    pinMode(NIRS_CS, INPUT);
+    pinMode(SENSOR_MISO, INPUT);
+    const gpio_num_t csPin = static_cast<gpio_num_t>(NIRS_CS);
+    const gpio_num_t misoPin = static_cast<gpio_num_t>(SENSOR_MISO);
+    const int csBefore = digitalRead(NIRS_CS);
+    // R1 connects CS to sensor 3V3. Only sink weakly here, never pull CS up
+    // into a potentially unpowered rail. This is not a voltage measurement.
+    const esp_err_t csDownResult = gpio_set_pull_mode(csPin, GPIO_PULLDOWN_ONLY);
+    delay(1);
+    bool healthy = csDownResult == ESP_OK;
+    const uint32_t start = millis();
+    while (healthy && millis() - start < holdDownMs) {
+        healthy = health(nullptr);
+        if (healthy) delay(10);
+    }
+    const int csDown = digitalRead(NIRS_CS);
+    const esp_err_t csRestoreResult = gpio_set_pull_mode(csPin, GPIO_FLOATING);
+    delay(5);
+    const int csFloating = digitalRead(NIRS_CS);
+    const esp_err_t misoUpResult = gpio_set_pull_mode(misoPin, GPIO_PULLUP_ONLY);
+    delay(1);
+    const int misoUp = digitalRead(SENSOR_MISO);
+    const esp_err_t misoDownResult = gpio_set_pull_mode(misoPin, GPIO_PULLDOWN_ONLY);
+    delay(1);
+    const int misoDown = digitalRead(SENSOR_MISO);
+    const esp_err_t misoRestoreResult = gpio_set_pull_mode(misoPin, GPIO_FLOATING);
+    if (!healthy || csRestoreResult != ESP_OK || misoUpResult != ESP_OK ||
+        misoDownResult != ESP_OK || misoRestoreResult != ESP_OK || !health(&out)) {
+        endTransport();
+        return fail("passive rail diagnostic API/safety error", out);
+    }
+    out.printf("PASSIVE phase=%s hold_ms=%u CS_before=%d CS_down=%d CS_float=%d MISO_up=%d MISO_down=%d; inference_only\n",
+               phase, holdDownMs, csBefore, csDown, csFloating, misoUp, misoDown);
+    return true;
+}
+
+bool Max86141Runner::diagnoseMiso(Print &out, const char *phase) {
+    if (!transportStarted_ || streaming_) return false;
+    const bool csBefore = digitalRead(NIRS_CS) == HIGH;
+    const gpio_num_t pin = static_cast<gpio_num_t>(SENSOR_MISO);
+    const esp_err_t upResult = gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY);
+    delay(1);
+    const int up = digitalRead(SENSOR_MISO);
+    const esp_err_t downResult = gpio_set_pull_mode(pin, GPIO_PULLDOWN_ONLY);
+    delay(1);
+    const int down = digitalRead(SENSOR_MISO);
+    const esp_err_t restoreResult = gpio_set_pull_mode(pin, GPIO_FLOATING);
+    const bool csAfter = digitalRead(NIRS_CS) == HIGH;
+    if (upResult != ESP_OK || downResult != ESP_OK || restoreResult != ESP_OK ||
+        !csBefore || !csAfter) {
+        endTransport();
+        return fail("MISO input-bias diagnostic API/CS error", out);
+    }
+    out.printf("MISO_BIAS phase=%s pullup=%d pulldown=%d restored=input_no_pull; inference_only\n",
+               phase, up, down);
+    return true;
+}
+
+bool Max86141Runner::fail(const char *reason, Print &out) {
+    lastStatus_ = reason;
+    lastSucceeded_ = false;
+    probePassed_ = false;
+    finishShutdown(out);
+    out.print("FAIL ");
+    out.println(reason);
+    return false;
+}
+
+void Max86141Runner::abortOutput() {
+    DiscardOutput sink;
+    streamStats_.acquisitionError = true;
+    probePassed_ = lastSucceeded_ = false;
+    if (finishShutdown(sink)) lastStatus_ = "serial output backpressure; shutdown requested";
+}
+
+bool Max86141Runner::check(MAX86141Status status, Print &out) {
+    return status == Status::Ok || fail(MAX86141::statusString(status), out);
+}
+
+bool Max86141Runner::beginTransport(Print &out) {
+    if (transportStarted_) return finishShutdown(out);
+    digitalWrite(PPG_CS, HIGH);
+    digitalWrite(ECG_CS, HIGH);
+    digitalWrite(NIRS_CS, HIGH);
+    const int csBeforeOutput = digitalRead(NIRS_CS);
+    pinMode(PPG_CS, OUTPUT);
+    pinMode(ECG_CS, OUTPUT);
+    pinMode(NIRS_CS, OUTPUT);
+    const int csAfterOutput = digitalRead(NIRS_CS);
+    digitalWrite(NIRS_CS, HIGH);
+    const int csAfterRewrite = digitalRead(NIRS_CS);
+    const int csOutputLatch = (REG_READ(GPIO_OUT_REG) >> NIRS_CS) & 1U;
+    const int csOutputEnable = (REG_READ(GPIO_ENABLE_REG) >> NIRS_CS) & 1U;
+    const int csOutputSignal = REG_GET_FIELD(GPIO_FUNC17_OUT_SEL_CFG_REG, GPIO_FUNC17_OUT_SEL);
+    const int csOutputEnableSelect = REG_GET_FIELD(GPIO_FUNC17_OUT_SEL_CFG_REG, GPIO_FUNC17_OEN_SEL);
+    const int csOutputEnableInvert = REG_GET_FIELD(GPIO_FUNC17_OUT_SEL_CFG_REG, GPIO_FUNC17_OEN_INV_SEL);
+    const int csMuxFunction = REG_GET_FIELD(IO_MUX_GPIO17_REG, MCU_SEL);
+    const int csInputEnabled = REG_GET_FIELD(IO_MUX_GPIO17_REG, FUN_IE);
+    const int ppgCsAfterOutput = digitalRead(PPG_CS);
+    const int ecgCsAfterOutput = digitalRead(ECG_CS);
+    pinMode(NIRS_DRDY, INPUT);
+    if (csAfterRewrite != HIGH) {
+        pinMode(NIRS_CS, INPUT);
+        out.printf("SPI_CS_FAULT input=%d output=%d rewrite=%d latch=%d oe=%d oen_sel=%d oen_inv=%d signal=%d mux=%d ie=%d\n",
+                   csBeforeOutput, csAfterOutput, csAfterRewrite, csOutputLatch,
+                   csOutputEnable, csOutputEnableSelect, csOutputEnableInvert,
+                   csOutputSignal, csMuxFunction, csInputEnabled);
+        out.printf("SPI_CS_CONTROL ppg_gpio10=%d ecg_gpio15=%d\n",
+                   ppgCsAfterOutput, ecgCsAfterOutput);
+        return fail("NIRS_CS GPIO17 cannot be driven HIGH", out);
+    }
+    // Exercise only host outputs, with CS inactive, before SPI owns the pins.
+    const uint8_t drivenPins[] = {SENSOR_SCLK, SENSOR_MOSI};
+    const uint8_t levels[] = {LOW, HIGH, LOW};
+    uint8_t observed[2] = {};
+    for (uint8_t i = 0; i < 2; ++i) {
+        digitalWrite(drivenPins[i], LOW);
+        pinMode(drivenPins[i], OUTPUT);
+        for (const uint8_t level : levels) {
+            digitalWrite(drivenPins[i], level);
+            delayMicroseconds(2);
+            observed[i] = (observed[i] << 1) | (digitalRead(drivenPins[i]) == HIGH);
+            if (digitalRead(NIRS_CS) != HIGH) {
+                endTransport();
+                return fail("CS fell LOW during host GPIO diagnostic", out);
+            }
+        }
+        if (observed[i] != 0x02) {
+            endTransport();
+            out.printf("GPIO_DRIVE FAIL gpio=%u pattern=0x%02X expected=0x02\n",
+                       drivenPins[i], observed[i]);
+            return fail("SCLK/MOSI host pin cannot follow output pattern", out);
+        }
+    }
+    // Pinned Arduino 2.0.17 SPIClass::begin returns immediately if already
+    // initialized, so the driver's later no-argument begin preserves these pins.
+    spi_.begin(SENSOR_SCLK, SENSOR_MISO, SENSOR_MOSI, NIRS_CS);
+    digitalWrite(NIRS_CS, HIGH);
+    const int csAfterSpiBegin = digitalRead(NIRS_CS);
+    if (csAfterSpiBegin != HIGH) {
+        spi_.end();
+        endTransport();
+        return fail("NIRS_CS GPIO17 cannot be driven HIGH after SPI setup", out);
+    }
+    out.println("GPIO_DRIVE SCLK=010 MOSI=010 CS=HIGH (host side only)");
+    out.printf("SPI_CS_STAGE input=%d output=%d rewrite=%d latch=%d oe=%d oen_sel=%d oen_inv=%d signal=%d mux=%d ie=%d spi=%d\n",
+               csBeforeOutput, csAfterOutput, csAfterRewrite, csOutputLatch,
+               csOutputEnable, csOutputEnableSelect, csOutputEnableInvert,
+               csOutputSignal, csMuxFunction, csInputEnabled, csAfterSpiBegin);
+    out.printf("SPI_CS_CONTROL ppg_gpio10=%d ecg_gpio15=%d\n",
+               ppgCsAfterOutput, ecgCsAfterOutput);
+    transportStarted_ = true;
+    const bool shutdownOk = finishShutdown(out);
+    out.printf("SPI_CS_STAGE shutdown=%d\n", digitalRead(NIRS_CS));
+    return shutdownOk;
+}
+
+void Max86141Runner::endTransport() {
+    streaming_ = false;
+    activeLed_ = 0;
+    if (transportStarted_) spi_.end();
+    transportStarted_ = false;
+    pinMode(NIRS_CS, INPUT);
+    pinMode(NIRS_DRDY, INPUT);
+    pinMode(SENSOR_SCLK, INPUT);
+    pinMode(SENSOR_MOSI, INPUT);
+    pinMode(SENSOR_MISO, INPUT);
+}
+
+void Max86141Runner::invalidateProbe() {
+    streaming_ = false;
+    probePassed_ = false;
+    lastSucceeded_ = false;
+    lastStatus_ = "power removed; probe required";
+}
+
+bool Max86141Runner::probe(Print &out) {
+    probePassed_ = false;
+    identityPassed_ = false;
+    resetConfigurationPassed_ = false;
+    lastSucceeded_ = false;
+    if (!transportStarted_) return fail("transport not started", out);
+    if (!safetyOk(out)) return false;
+    if (!finishShutdown(out)) return false;
+    bool identityOk = true;
+    for (uint8_t i = 0; i < 3; ++i) {
+        uint8_t part = 0;
+        const Status status = device_.identify(part);
+        out.printf("PART_ID[%u]=0x%02X\n", i + 1, part);
+        if (status != Status::Ok || part != PART_ID_MAX86141) identityOk = false;
+        if (part == PART_ID_MAX86140) out.println("FAIL MAX86140 detected, not MAX86141");
+        if (part == 0x00 || part == 0xFF)
+            out.println("FAIL likely power/wiring/CS/MISO fault; cause not confirmed");
+    }
+    if (!identityOk) {
+        const uint8_t slowFf = diagnosticPartRead(100000UL, SPI_READ_COMMAND);
+        const uint8_t slow80 = diagnosticPartRead(100000UL, 0x80);
+        out.printf("SPI_DIAG mode0_100k cmdFF=0x%02X cmd80=0x%02X CS=%d MISO=%d DRDY=%d\n",
+                   slowFf, slow80, digitalRead(NIRS_CS), digitalRead(SENSOR_MISO),
+                   digitalRead(NIRS_DRDY));
+        if (!diagnosticBiasedRead(out)) return false;
+        return fail("PART_ID requires three 0x25 readings", out);
+    }
+    identityPassed_ = true;
+    if (!check(device_.begin(false), out)) return false;
+    if (!finishShutdown(out)) return false;
+    if (!check(device_.softReset(RESET_TIMEOUT_MS), out)) return false;
+
+    // Hardware reset values, not Configuration constructor defaults (Rev 5).
+    const struct { uint8_t reg, mask, reset; } resets[] = {
+        {REG_INTERRUPT_ENABLE_1, 0xFE, 0x00}, {REG_INTERRUPT_ENABLE_2, 0x01, 0x00},
+        {REG_FIFO_CONFIG_1, 0x7F, 0x3F}, {REG_FIFO_CONFIG_2, 0x1E, 0x00},
+        {REG_SYSTEM_CONTROL, 0x0F, 0x00},
+        {REG_PPG_SYNC_CONTROL, 0x9F, 0x00},
+        {REG_PPG_CONFIG_1, 0xFF, 0x03}, {REG_PPG_CONFIG_2, 0xFF, 0x88},
+        {REG_PPG_CONFIG_3, 0xE7, 0x40},
+        {REG_PHOTODIODE_BIAS, 0x77, 0x00},
+        {REG_LED_SEQUENCE_1, 0xFF, 0x00}, {REG_LED_SEQUENCE_2, 0xFF, 0x00},
+        {REG_LED_SEQUENCE_3, 0xFF, 0x00},
+        {REG_LED1_PA, 0xFF, 0x00}, {REG_LED2_PA, 0xFF, 0x00},
+        {REG_LED3_PA, 0xFF, 0x00}, {REG_LED4_PA, 0xFF, 0x00},
+        {REG_LED5_PA, 0xFF, 0x00}, {REG_LED6_PA, 0xFF, 0x00},
+        {REG_LED_PILOT_PA, 0xFF, 0x00},
+        {REG_LED_RANGE_1, 0x3F, 0x00}, {REG_LED_RANGE_2, 0x3F, 0x00}
+    };
+    bool resetOk = true;
+    for (const auto &entry : resets) {
+        uint8_t value = 0;
+        if (!check(device_.readRegister(entry.reg, value), out)) return false;
+        if ((value & entry.mask) != entry.reset) {
+            resetOk = false;
+            out.printf("FAIL reset reg=0x%02X mask=0x%02X expected=0x%02X actual=0x%02X\n",
+                       entry.reg, entry.mask, entry.reset, value);
+        }
+    }
+    if (!resetOk) return fail("reset register mismatch", out);
+    resetConfigurationPassed_ = true;
+    if (!finishShutdown(out)) return false;
+    // SHDN stops the oscillator needed by the temperature conversion. All LED
+    // sequences/currents were just verified zero, so this wake cannot light one.
+    if (!check(device_.setShutdown(false), out)) return false;
+    float temperature = 0;
+    if (!check(device_.measureTemperature(temperature, TEMPERATURE_TIMEOUT_MS), out)) return false;
+    out.printf("%s die temperature=%.4f C\n", temperature < -40 || temperature > 125 ? "WARN" : "PASS", temperature);
+    out.printf("DIAGNOSTIC NIRS_DRDY GPIO18=%d (excluded from PASS)\n", digitalRead(NIRS_DRDY));
+    if (!finishShutdown(out)) return false;
+    probePassed_ = lastSucceeded_ = true;
+    lastStatus_ = "PASS passive identity/reset/configuration";
+    out.println(lastStatus_);
+    return true;
+}
+
+bool Max86141Runner::configureLed(uint8_t led, Print &out) {
+    if (!safetyOk(out)) return false;
+    if (!finishShutdown(out)) return false;
+    if (!probePassed_) return fail("successful probe required", out);
+    if (led < 1 || led > 3) return fail("invalid physical LED", out);
+    Configuration config;
+    config.singlePpg = false;
+    config.lowPower = true;
+    config.sampleRate = SampleRate::Sps25;
+    config.integrationTime = IntegrationTime::Us117_3;
+    config.ledSettling = LedSettling::Us12;
+    config.digitalFilter = DigitalFilter::CDM;
+    config.burstEnabled = false;
+    config.timestampEnabled = false;
+    config.fifoRollover = false;
+    config.interruptEnable1 = config.interruptEnable2 = 0;
+    config.pilotCurrent = 0;
+    for (uint8_t i = 0; i < 6; ++i) {
+        config.sequence[i] = LedSequence::None;
+        config.ledCurrent[i] = 0;
+        config.ledRange[i] = LedRange::Milliamp31;
+    }
+    config.sequence[0] = static_cast<LedSequence>(led);
+    config.ledCurrent[led - 1] = LED_PA;
+    if (!check(device_.configure(config, true), out)) {
+        resetConfigurationPassed_ = false;
+        return false;
+    }
+    if (!check(device_.flushFifo(), out)) return false;
+    activeLed_ = led;
+    nextChannel_ = 1;
+    return true;
+}
+
+bool Max86141Runner::printHeader(Print &out) {
+    static const char header[] = "elapsed_ms,led,wavelength_nm,tag,ppg,value\n";
+    if (out.availableForWrite() < static_cast<int>(sizeof(header) - 1) ||
+        out.write(reinterpret_cast<const uint8_t *>(header), sizeof(header) - 1) != sizeof(header) - 1)
+        return fail("serial output backpressure", out);
+    return true;
+}
+
+bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
+    if (!safetyOk(out)) {
+        stats.acquisitionError = true;
+        return false;
+    }
+    FifoReadResult result{};
+    const Status status = device_.readFIFO(items_, 128, result);
+    stats.fifoOverflowCount += result.overflowCount;
+    if (status != Status::Ok) {
+        stats.acquisitionError = true;
+        return fail(MAX86141::statusString(status), out);
+    }
+    for (uint16_t i = 0; i < result.read; ++i) {
+        const uint8_t tag = static_cast<uint8_t>(items_[i].tag);
+        const uint8_t channel = tag == expectedTag(1) ? 1 : tag == expectedTag(2) ? 2 : 0;
+        if (!channel || channel != nextChannel_) {
+            ++stats.invalidTagCount;
+            return fail("unexpected FIFO tag/order", out);
+        }
+        nextChannel_ = channel == 1 ? 2 : 1;
+        if (!emit) continue;
+        (channel == 1 ? stats.ppg1 : stats.ppg2).add(items_[i].value);
+        char row[80];
+        const int length = snprintf(row, sizeof(row), "%lu,%u,%u,0x%02X,%u,%lu\n",
+            static_cast<unsigned long>(millis() - acquisitionStart_), activeLed_,
+            wavelength(activeLed_), tag, channel, static_cast<unsigned long>(items_[i].value));
+        if (length <= 0 || length >= static_cast<int>(sizeof(row)) || out.availableForWrite() < length ||
+            out.write(reinterpret_cast<const uint8_t *>(row), length) != static_cast<size_t>(length)) {
+            stats.acquisitionError = true;
+            return fail("serial output backpressure", out);
+        }
+    }
+    return true;
+}
+
+bool Max86141Runner::finishAcquisition(CaptureStats &stats, Print &out) {
+    if (nextChannel_ != 1) ++stats.invalidTagCount;
+    const CaptureAssessment assessment = assessCapture(stats);
+    const bool shutdownOk = finishShutdown(out);
+    if (!shutdownOk) return false;
+    if (assessment.result == AssessmentResult::FAIL) return fail("FIFO/capture assessment", out);
+    lastSucceeded_ = true;
+    lastStatus_ = assessment.result == AssessmentResult::WARN ? "WARN capture rails" : "PASS capture";
+    out.printf("%s count1=%lu count2=%lu issues=0x%04X\n", lastStatus_,
+               static_cast<unsigned long>(stats.ppg1.count), static_cast<unsigned long>(stats.ppg2.count), assessment.issues);
+    return true;
+}
+
+bool Max86141Runner::captureLed(uint8_t led, CaptureStats &stats, Print &out) {
+    stats = CaptureStats{};
+    lastSucceeded_ = false;
+    if (!configureLed(led, out)) { stats.acquisitionError = true; return false; }
+    const uint32_t settleStart = millis();
+    while (millis() - settleStart < SETTLE_MS) {
+        if (!readSamples(stats, out, false)) { stats.acquisitionError = true; return false; }
+        delay(1);
+    }
+    if (!check(device_.flushFifo(), out)) { stats.acquisitionError = true; return false; }
+    nextChannel_ = 1;
+    acquisitionStart_ = millis();
+    if (!printHeader(out)) { stats.acquisitionError = true; return false; }
+    lastPoll_ = acquisitionStart_;
+    while (millis() - acquisitionStart_ < CAPTURE_MS) {
+        if (millis() - lastPoll_ >= POLL_MS) {
+            lastPoll_ = millis();
+            if (!readSamples(stats, out, true)) return false;
+        }
+        delay(1);
+    }
+    if (!readSamples(stats, out, true)) return false;
+    return finishAcquisition(stats, out);
+}
+
+bool Max86141Runner::startStream(uint8_t led, uint16_t seconds, Print &out) {
+    lastSucceeded_ = false;
+    if (seconds < 1 || seconds > 60) return fail("stream duration must be 1..60 seconds", out);
+    if (!configureLed(led, out)) return false;
+    streamStats_ = CaptureStats{};
+    streamStart_ = lastPoll_ = millis();
+    streamDuration_ = static_cast<uint32_t>(seconds) * 1000;
+    streamSettling_ = true;
+    streaming_ = true;
+    lastStatus_ = "stream settling";
+    if (!printHeader(out)) return false;
+    return true;
+}
+
+void Max86141Runner::pollStream(Print &out) {
+    if (!streaming_) return;
+    const uint32_t now = millis();
+    if (streamSettling_ && now - streamStart_ >= SETTLE_MS) {
+        if (!check(device_.flushFifo(), out)) return;
+        nextChannel_ = 1;
+        streamSettling_ = false;
+        acquisitionStart_ = lastPoll_ = now;
+        lastStatus_ = "stream acquiring";
+    }
+    if (!streamSettling_ && now - acquisitionStart_ >= streamDuration_) {
+        if (!readSamples(streamStats_, out, true)) return;
+        finishAcquisition(streamStats_, out);
+        return;
+    }
+    if (now - lastPoll_ >= POLL_MS) {
+        lastPoll_ = now;
+        readSamples(streamStats_, out, !streamSettling_);
+    }
+}
+
+bool Max86141Runner::stop(Print &out) {
+    if (finishShutdown(out)) {
+        lastStatus_ = "stopped; shutdown requested";
+        lastSucceeded_ = false;
+        out.println(lastStatus_);
+        return true;
+    }
+    return false;
+}

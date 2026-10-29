@@ -1,0 +1,1680 @@
+{
+    "version": "2.0.0",
+    "components": {
+        "UNIQUEU1": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "5a09e67543a4f616",
+                "Designator": "MAX1",
+                "Device": "0d4687568ead732b",
+                "Unique ID": "UNIQUEU1",
+                "Footprint": "1b92e90c6f8f3942",
+                "Name": "={Manufacturer Part}",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I2",
+                "LCSC Part Name": "最佳级别的可穿戴健康光学脉搏血氧仪和心率传感器",
+                "Supplier Part": "C5328762",
+                "Manufacturer": "ADI(亚德诺)/MAXIM(美信)",
+                "Manufacturer Part": "MAX86141ENP+T",
+                "Supplier Footprint": "WLP-20(2x1.8)",
+                "JLCPCB Part Class": "Extended Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/MAX86141ENP%252BT/6086188.html",
+                "Supplier": "LCSC",
+                "3D Model": "ee23c5b4002d47c79c4aa27246e3d9f1|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "BGA-20_L2.0-W1.8-R4-C5-P0.40-TL",
+                "3D Model Transform": "78.74,70.866,0,0,0,0,0,0,0",
+                "Description": "用于可穿戴健康设备的最佳光学脉搏血氧仪和心率传感器、用于可穿戴健康设备的最佳光学脉搏血氧仪和心率传感器",
+                "DeviceName": "MAX86141ENP+T",
+                "FootprintName": "BGA-20_L2.0-W1.8-R4-C5-P0.40-TL"
+            },
+            "pinInfoMap": {
+                "A1": {
+                    "name": "VLED",
+                    "number": "A1",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "A1"
+                    }
+                },
+                "A2": {
+                    "name": "SCLK",
+                    "number": "A2",
+                    "net": "SCLK_MAX",
+                    "props": {
+                        "Pin Number": "A2"
+                    }
+                },
+                "A3": {
+                    "name": "SDO",
+                    "number": "A3",
+                    "net": "MISO_MAX",
+                    "props": {
+                        "Pin Number": "A3"
+                    }
+                },
+                "A4": {
+                    "name": "SDI",
+                    "number": "A4",
+                    "net": "MOSI_MAX",
+                    "props": {
+                        "Pin Number": "A4"
+                    }
+                },
+                "A5": {
+                    "name": "CSB",
+                    "number": "A5",
+                    "net": "CS_MAX",
+                    "props": {
+                        "Pin Number": "A5"
+                    }
+                },
+                "B1": {
+                    "name": "LED3_DRV",
+                    "number": "B1",
+                    "net": "LED3-",
+                    "props": {
+                        "Pin Number": "B1"
+                    }
+                },
+                "B2": {
+                    "name": "INT#",
+                    "number": "B2",
+                    "net": "",
+                    "props": {
+                        "Pin Number": "B2"
+                    }
+                },
+                "B3": {
+                    "name": "GPIO1",
+                    "number": "B3",
+                    "net": "",
+                    "props": {
+                        "Pin Number": "B3"
+                    }
+                },
+                "B4": {
+                    "name": "GPIO2",
+                    "number": "B4",
+                    "net": "",
+                    "props": {
+                        "Pin Number": "B4"
+                    }
+                },
+                "B5": {
+                    "name": "VREF",
+                    "number": "B5",
+                    "net": "$2N24",
+                    "props": {
+                        "Pin Number": "B5"
+                    }
+                },
+                "C1": {
+                    "name": "LED2_DRV",
+                    "number": "C1",
+                    "net": "LED2-",
+                    "props": {
+                        "Pin Number": "C1"
+                    }
+                },
+                "C2": {
+                    "name": "VDD_DIG",
+                    "number": "C2",
+                    "net": "1V8",
+                    "props": {
+                        "Pin Number": "C2"
+                    }
+                },
+                "C3": {
+                    "name": "GND_DIG",
+                    "number": "C3",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "C3"
+                    }
+                },
+                "C4": {
+                    "name": "GND_ANA",
+                    "number": "C4",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "C4"
+                    }
+                },
+                "C5": {
+                    "name": "PD_GND",
+                    "number": "C5",
+                    "net": "PD_GND",
+                    "props": {
+                        "Pin Number": "C5"
+                    }
+                },
+                "D1": {
+                    "name": "LED1_DRV",
+                    "number": "D1",
+                    "net": "LED1-",
+                    "props": {
+                        "Pin Number": "D1"
+                    }
+                },
+                "D2": {
+                    "name": "VDD_ANA",
+                    "number": "D2",
+                    "net": "1V8",
+                    "props": {
+                        "Pin Number": "D2"
+                    }
+                },
+                "D3": {
+                    "name": "PGND",
+                    "number": "D3",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "D3"
+                    }
+                },
+                "D4": {
+                    "name": "PD2_IN",
+                    "number": "D4",
+                    "net": "PD2_IN",
+                    "props": {
+                        "Pin Number": "D4"
+                    }
+                },
+                "D5": {
+                    "name": "PD1_IN",
+                    "number": "D5",
+                    "net": "PD1_IN",
+                    "props": {
+                        "Pin Number": "D5"
+                    }
+                }
+            }
+        },
+        "UNIQUEC1": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "9848f80ced0e7fe2",
+                "Designator": "C9",
+                "Device": "a61126a64f008190",
+                "Unique ID": "UNIQUEC1",
+                "Footprint": "b8e95b820811bd40",
+                "Name": "={Value}",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I5",
+                "LCSC Part Name": "1uF ±10% 25V",
+                "Supplier Part": "C52923",
+                "Manufacturer": "SAMSUNG(三星)",
+                "Manufacturer Part": "CL05A105KA5NQNC",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Basic Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/CL05A105KA5NQNC/53938.html",
+                "Supplier": "LCSC",
+                "3D Model": "36a51122f27c49738f86b3bfa98863e0|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "C0402_L1.0-W0.5-H0.5",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Value": "1uF",
+                "Tolerance": "±10%",
+                "Voltage Rating": "25V",
+                "Temperature Coefficient": "X5R",
+                "Description": "容值:1uF;精度:±10%;额定电压:25V;温度系数:X5R;",
+                "DeviceName": "CL05A105KA5NQNC",
+                "FootprintName": "C0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "$2N24",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUELED2": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "db5a58e8e54f1b27",
+                "Designator": "770nm",
+                "Device": "548120401fc503ad",
+                "Unique ID": "UNIQUELED2",
+                "Footprint": "db87d2102532fb6a",
+                "Name": "={Manufacturer Part}",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I13",
+                "LCSC Part Name": "3535EMC红光42MIL球头120度灯源760-770NM",
+                "Supplier Part": "C19185879",
+                "Manufacturer": "JNJOPTO(强生光电)",
+                "Manufacturer Part": "JNJ-LEHR0113W120/42MIL/760-770NM",
+                "Supplier Footprint": "SMD3535-3P",
+                "JLCPCB Part Class": "Extended Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/JNJ-LEHR0113W120%252F42MIL%252F760-770NM/20403684.html",
+                "Supplier": "LCSC",
+                "3D Model": "6882ddec4f1243c889d1ea14af916aa5|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "LED-SMD_3P-L3.5-W3.5-NTD3535I16",
+                "3D Model Transform": "137.795,138.1887,0,0,0,0,0,0,0",
+                "Lamp Holder Type": "3.5mm方形灯头",
+                "Illumination Color": "红色",
+                "Voltage - Forward(Vf)": "1.5V~2.1V",
+                "Power(Watts)": "-",
+                "Forward Current": "350mA",
+                "Wavelength - Dominant": "760nm~770nm",
+                "Peak Wavelength": "770nm",
+                "Diode Configuration": "独立二极管",
+                "Lens Color": "无色透明透镜",
+                "Color Temperature": "-",
+                "Luminous Intensity": "150mcd",
+                "Viewing Angle": "120°",
+                "Mounting Style": "-",
+                "Operating Temperature": "-40℃~+100℃",
+                "Description": "灯头类型:3.5mm方形灯头;发光颜色:红色;正向压降(Vf):1.5V~2.1V;功率:-;正向电流:350mA;波长:760nm~770nm;二极管配置:独立二极管;透镜颜色:无色透明透镜;色温:-;发光强度:150mcd;发光角度:120°;载带方式:-;工作温度:-40℃~+100℃;",
+                "DeviceName": "JNJ-LEHR0113W120/42MIL/760-770NM",
+                "FootprintName": "SMD3535-3P"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "A",
+                    "number": "1",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "A",
+                    "number": "2",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                },
+                "3": {
+                    "name": "K",
+                    "number": "3",
+                    "net": "LED2-",
+                    "props": {
+                        "Pin Number": "3"
+                    }
+                }
+            }
+        },
+        "UNIQUELED1": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "9958e2cc8c5db125",
+                "Designator": "660nm",
+                "Device": "ffe927d8a322ee1e",
+                "Unique ID": "UNIQUELED1",
+                "Footprint": "db87d2102532fb6a",
+                "Name": "={Manufacturer Part}",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I15",
+                "LCSC Part Name": "3535EMC红光42MIL球头120度灯源655-665NM",
+                "Supplier Part": "C19185877",
+                "Manufacturer": "JNJOPTO(强生光电)",
+                "Manufacturer Part": "JNJ-LEHR0113W120/42MIL/655-665NM",
+                "Supplier Footprint": "SMD3535-3P",
+                "JLCPCB Part Class": "Extended Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/JNJ-LEHR0113W120%252F42MIL%252F655-665NM/20403682.html",
+                "Supplier": "LCSC",
+                "3D Model": "5cdcafa765c94a8c813f06b1fd369815|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "LED-SMD_3P-L3.5-W3.5_L35C-43011C1A-LGVV",
+                "3D Model Transform": "138.1887,137.795,0,0,0,0,0,0,0",
+                "Lamp Holder Type": "3.5mm方形灯头",
+                "Illumination Color": "红色",
+                "Voltage - Forward(Vf)": "1.8V~2.4V",
+                "Power(Watts)": "-",
+                "Forward Current": "350mA",
+                "Wavelength - Dominant": "650nm~680nm",
+                "Peak Wavelength": "680nm",
+                "Diode Configuration": "独立二极管",
+                "Lens Color": "无色透明透镜",
+                "Color Temperature": "-",
+                "Luminous Intensity": "1.5cd",
+                "Viewing Angle": "120°",
+                "Mounting Style": "-",
+                "Operating Temperature": "-40℃~+100℃",
+                "Description": "灯头类型:3.5mm方形灯头;发光颜色:红色;正向压降(Vf):1.8V~2.4V;功率:-;正向电流:350mA;波长:650nm~680nm;二极管配置:独立二极管;透镜颜色:无色透明透镜;色温:-;发光强度:1.5cd;发光角度:120°;载带方式:-;工作温度:-40℃~+100℃;",
+                "DeviceName": "JNJ-LEHR0113W120/42MIL/655-665NM",
+                "FootprintName": "SMD3535-3P"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "A",
+                    "number": "1",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "A",
+                    "number": "2",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                },
+                "3": {
+                    "name": "C",
+                    "number": "3",
+                    "net": "LED1-",
+                    "props": {
+                        "Pin Number": "3"
+                    }
+                }
+            }
+        },
+        "UNIQUEU2": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "988f700570559d38",
+                "Designator": "ME1",
+                "Device": "69d8a6e68340b711",
+                "Unique ID": "UNIQUEU2",
+                "Footprint": "ff5d5f61e228b8bf",
+                "Name": "={Manufacturer Part}",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I18",
+                "LCSC Part Name": "1.8V 300mA 6V",
+                "Supplier Part": "C236671",
+                "Manufacturer": "MICRONE(南京微盟)",
+                "Manufacturer Part": "ME6211C18M5G-N",
+                "Supplier Footprint": "SOT-23-5",
+                "JLCPCB Part Class": "Extended Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/ME6211C18M5G-N/236111.html",
+                "Supplier": "LCSC",
+                "3D Model": "0a2a1b8f50944f73965918ad6e5fe167|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "SOT-23-5_L2.9-W1.6-H1.1-LS2.8-P0.95",
+                "3D Model Transform": "114.173,109.636,0,180,0,0,0,0,0",
+                "Output Configuration": "正极",
+                "Voltage - Supply": "6V",
+                "Output Voltage": "1.8V",
+                "Output Current": "300mA",
+                "Power Supply Rejection Ratio (PSRR)": "70dB@(1kHz)",
+                "Voltage Dropout": "200mV@(100mA)；400mV@(200mA)",
+                "standby current": "30uA",
+                "Noise": "50uVrms",
+                "Features": "使能控制；短路保护",
+                "Operating Temperature": "-40℃~+150℃@(Ta)",
+                "Output Type": "固定",
+                "Number of Outputs": "1",
+                "Description": "输出极性:正极;工作电压:6V;输出电压:1.8V;输出电流:300mA;电源纹波抑制比(PSRR):70dB@(1kHz);输出类型:固定;",
+                "DeviceName": "ME6211C18M5G-N",
+                "FootprintName": "SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BR"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "VIN",
+                    "number": "1",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "VSS",
+                    "number": "2",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                },
+                "3": {
+                    "name": "CE",
+                    "number": "3",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "3"
+                    }
+                },
+                "4": {
+                    "name": "NC",
+                    "number": "4",
+                    "net": "",
+                    "props": {
+                        "Pin Number": "4"
+                    }
+                },
+                "5": {
+                    "name": "VOUT",
+                    "number": "5",
+                    "net": "1V8",
+                    "props": {
+                        "Pin Number": "5"
+                    }
+                }
+            }
+        },
+        "UNIQUEC2": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "7eea2eeced992cd9",
+                "Designator": "C5",
+                "Device": "4256d24d6f3e1818",
+                "Unique ID": "UNIQUEC2",
+                "LCSC Part Name": "100nF ±10% 16V",
+                "Supplier Part": "C1525",
+                "Manufacturer": "SAMSUNG(三星)",
+                "Manufacturer Part": "CL05B104KO5NNNC",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Basic Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/CL05B104KO5NNNC/1877.html",
+                "Supplier": "LCSC",
+                "Footprint": "b8e95b820811bd40",
+                "3D Model": "36a51122f27c49738f86b3bfa98863e0|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "C0402_L1.0-W0.5-H0.5",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Value": "100nF",
+                "Tolerance": "±10%",
+                "Voltage Rating": "16V",
+                "Temperature Coefficient": "X7R",
+                "Name": "={Value}",
+                "Description": "容值:100nF;精度:±10%;额定电压:16V;温度系数:X7R;",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I20",
+                "DeviceName": "CL05B104KO5NNNC",
+                "FootprintName": "C0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUEC3": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "16da1e8f863a6e4d",
+                "Designator": "C6",
+                "Device": "b2b74d3ca5c81ee3",
+                "Unique ID": "UNIQUEC3",
+                "Footprint": "b8e95b820811bd40",
+                "Name": "={Value}",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I21",
+                "LCSC Part Name": "10uF ±20% 6.3V",
+                "Supplier Part": "C15525",
+                "Manufacturer": "SAMSUNG(三星)",
+                "Manufacturer Part": "CL05A106MQ5NUNC",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Basic Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/CL05A106MQ5NUNC/16204.html",
+                "Supplier": "LCSC",
+                "3D Model": "36a51122f27c49738f86b3bfa98863e0|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "C0402_L1.0-W0.5-H0.5",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Value": "10uF",
+                "Tolerance": "±20%",
+                "Voltage Rating": "6.3V",
+                "Temperature Coefficient": "X5R",
+                "Description": "容值:10uF;精度:±20%;额定电压:6.3V;温度系数:X5R;",
+                "DeviceName": "CL05A106MQ5NUNC",
+                "FootprintName": "C0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUEU3": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "4728e85ec14db097",
+                "Designator": "TXU1",
+                "Device": "f29707eccde8bee8",
+                "Unique ID": "UNIQUEU3",
+                "Footprint": "dc487e814c78120a",
+                "Name": "={Manufacturer Part}",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I26",
+                "LCSC Part Name": "4位定向电压电平转换器",
+                "Supplier Part": "C2959768",
+                "Manufacturer": "TI(德州仪器)",
+                "Manufacturer Part": "TXU0304RUTR",
+                "Supplier Footprint": "UQFN-12(1.7x2)",
+                "JLCPCB Part Class": "Extended Part",
+                "Datasheet": "https://www.ti.com/cn/lit/ds/symlink/txu0304.pdf",
+                "Supplier": "LCSC",
+                "3D Model": "96b8e6d50b264206a12e948a8ababc5a|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "UQFN-12_L2.0-W1.7-H0.5-P0.40",
+                "3D Model Transform": "79.527,67.7164,0,0,0,0,0,-0.0005,0",
+                "Channel Type": "单向",
+                "Data Rate": "200Mbps",
+                "Voltage - Supply(VCCA)": "1.08V~5.5V",
+                "Voltage - Supply(VCCB)": "1.08V~5.5V",
+                "Number of Elements": "1",
+                "Number of Circuits": "4",
+                "Output Type": "三态",
+                "Operating Temperature": "-40℃~+125℃",
+                "Features": "断电保护；输出使能高阻；集成上拉电阻",
+                "Current - Output Low(IOL)": "-",
+                "Current - Output High(IOH)": "-",
+                "Interface": "JTAG；SPI；UART",
+                "Translator Type": "电平转换器",
+                "Description": "数据速率:200Mbps;工作电压(VCCA):1.08V~5.5V;工作电压(VCCB):1.08V~5.5V;元件数:1;每个电路通道数:4;",
+                "DeviceName": "TXU0304RUTR",
+                "FootprintName": "UQFN-12_L2.0-W1.7-P0.40-BL"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "VCCA",
+                    "number": "1",
+                    "net": "3V3",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "A1",
+                    "number": "2",
+                    "net": "SCLK_MAIN",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                },
+                "3": {
+                    "name": "A2",
+                    "number": "3",
+                    "net": "MOSI_MAIN",
+                    "props": {
+                        "Pin Number": "3"
+                    }
+                },
+                "4": {
+                    "name": "A3",
+                    "number": "4",
+                    "net": "CS_MAIN",
+                    "props": {
+                        "Pin Number": "4"
+                    }
+                },
+                "5": {
+                    "name": "A4Y",
+                    "number": "5",
+                    "net": "MISO_MAIN",
+                    "props": {
+                        "Pin Number": "5"
+                    }
+                },
+                "6": {
+                    "name": "GND",
+                    "number": "6",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "6"
+                    }
+                },
+                "7": {
+                    "name": "B4",
+                    "number": "7",
+                    "net": "MISO_MAX",
+                    "props": {
+                        "Pin Number": "7"
+                    }
+                },
+                "8": {
+                    "name": "B3Y",
+                    "number": "8",
+                    "net": "CS_MAX",
+                    "props": {
+                        "Pin Number": "8"
+                    }
+                },
+                "9": {
+                    "name": "B2Y",
+                    "number": "9",
+                    "net": "MOSI_MAX",
+                    "props": {
+                        "Pin Number": "9"
+                    }
+                },
+                "10": {
+                    "name": "B1Y",
+                    "number": "10",
+                    "net": "SCLK_MAX",
+                    "props": {
+                        "Pin Number": "10"
+                    }
+                },
+                "11": {
+                    "name": "VCCB",
+                    "number": "11",
+                    "net": "1V8",
+                    "props": {
+                        "Pin Number": "11"
+                    }
+                },
+                "12": {
+                    "name": "OE",
+                    "number": "12",
+                    "net": "3V3",
+                    "props": {
+                        "Pin Number": "12"
+                    }
+                }
+            }
+        },
+        "UNIQUEC6": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "7eea2eeced992cd9",
+                "Designator": "C3",
+                "Device": "4256d24d6f3e1818",
+                "Unique ID": "UNIQUEC6",
+                "LCSC Part Name": "100nF ±10% 16V",
+                "Supplier Part": "C1525",
+                "Manufacturer": "SAMSUNG(三星)",
+                "Manufacturer Part": "CL05B104KO5NNNC",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Basic Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/CL05B104KO5NNNC/1877.html",
+                "Supplier": "LCSC",
+                "Footprint": "b8e95b820811bd40",
+                "3D Model": "36a51122f27c49738f86b3bfa98863e0|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "C0402_L1.0-W0.5-H0.5",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Value": "100nF",
+                "Tolerance": "±10%",
+                "Voltage Rating": "16V",
+                "Temperature Coefficient": "X7R",
+                "Name": "={Value}",
+                "Description": "容值:100nF;精度:±10%;额定电压:16V;温度系数:X7R;",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I27",
+                "DeviceName": "CL05B104KO5NNNC",
+                "FootprintName": "C0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "3V3",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUEC7": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "16da1e8f863a6e4d",
+                "Designator": "C4",
+                "Device": "b2b74d3ca5c81ee3",
+                "Footprint": "b8e95b820811bd40",
+                "Name": "={Value}",
+                "Unique ID": "UNIQUEC7",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I28",
+                "LCSC Part Name": "10uF ±20% 6.3V",
+                "Supplier Part": "C15525",
+                "Manufacturer": "SAMSUNG(三星)",
+                "Manufacturer Part": "CL05A106MQ5NUNC",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Basic Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/CL05A106MQ5NUNC/16204.html",
+                "Supplier": "LCSC",
+                "3D Model": "36a51122f27c49738f86b3bfa98863e0|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "C0402_L1.0-W0.5-H0.5",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Value": "10uF",
+                "Tolerance": "±20%",
+                "Voltage Rating": "6.3V",
+                "Temperature Coefficient": "X5R",
+                "Description": "容值:10uF;精度:±20%;额定电压:6.3V;温度系数:X5R;",
+                "DeviceName": "CL05A106MQ5NUNC",
+                "FootprintName": "C0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "3V3",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUEC4": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "7eea2eeced992cd9",
+                "Designator": "C10",
+                "Device": "4256d24d6f3e1818",
+                "Unique ID": "UNIQUEC4",
+                "LCSC Part Name": "100nF ±10% 16V",
+                "Supplier Part": "C1525",
+                "Manufacturer": "SAMSUNG(三星)",
+                "Manufacturer Part": "CL05B104KO5NNNC",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Basic Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/CL05B104KO5NNNC/1877.html",
+                "Supplier": "LCSC",
+                "Footprint": "b8e95b820811bd40",
+                "3D Model": "36a51122f27c49738f86b3bfa98863e0|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "C0402_L1.0-W0.5-H0.5",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Value": "100nF",
+                "Tolerance": "±10%",
+                "Voltage Rating": "16V",
+                "Temperature Coefficient": "X7R",
+                "Name": "={Value}",
+                "Description": "容值:100nF;精度:±10%;额定电压:16V;温度系数:X7R;",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I31",
+                "DeviceName": "CL05B104KO5NNNC",
+                "FootprintName": "C0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "1V8",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUEC5": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "16da1e8f863a6e4d",
+                "Designator": "C11",
+                "Device": "b2b74d3ca5c81ee3",
+                "Footprint": "b8e95b820811bd40",
+                "Name": "={Value}",
+                "Unique ID": "UNIQUEC5",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I32",
+                "LCSC Part Name": "10uF ±20% 6.3V",
+                "Supplier Part": "C15525",
+                "Manufacturer": "SAMSUNG(三星)",
+                "Manufacturer Part": "CL05A106MQ5NUNC",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Basic Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/CL05A106MQ5NUNC/16204.html",
+                "Supplier": "LCSC",
+                "3D Model": "36a51122f27c49738f86b3bfa98863e0|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "C0402_L1.0-W0.5-H0.5",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Value": "10uF",
+                "Tolerance": "±20%",
+                "Voltage Rating": "6.3V",
+                "Temperature Coefficient": "X5R",
+                "Description": "容值:10uF;精度:±20%;额定电压:6.3V;温度系数:X5R;",
+                "DeviceName": "CL05A106MQ5NUNC",
+                "FootprintName": "C0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "1V8",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUEC8": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "7eea2eeced992cd9",
+                "Designator": "C7",
+                "Device": "4256d24d6f3e1818",
+                "Unique ID": "UNIQUEC8",
+                "LCSC Part Name": "100nF ±10% 16V",
+                "Supplier Part": "C1525",
+                "Manufacturer": "SAMSUNG(三星)",
+                "Manufacturer Part": "CL05B104KO5NNNC",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Basic Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/CL05B104KO5NNNC/1877.html",
+                "Supplier": "LCSC",
+                "Footprint": "b8e95b820811bd40",
+                "3D Model": "36a51122f27c49738f86b3bfa98863e0|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "C0402_L1.0-W0.5-H0.5",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Value": "100nF",
+                "Tolerance": "±10%",
+                "Voltage Rating": "16V",
+                "Temperature Coefficient": "X7R",
+                "Name": "={Value}",
+                "Description": "容值:100nF;精度:±10%;额定电压:16V;温度系数:X7R;",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I34",
+                "DeviceName": "CL05B104KO5NNNC",
+                "FootprintName": "C0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "1V8",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUER2": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "3bd1c1bc86def327",
+                "Designator": "R1",
+                "Device": "ea0d0b13ca05c5c8",
+                "Unique ID": "UNIQUER2",
+                "Footprint": "b3b03b5fc78441c4",
+                "Name": "={Value}",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I37",
+                "LCSC Part Name": "100kΩ ±1% 62.5mW 厚膜电阻",
+                "Supplier Part": "C2906859",
+                "Manufacturer": "FOJAN(富捷)",
+                "Manufacturer Part": "FRC0402F1003TS",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Extended Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/FRC0402F1003TS/3180372.html",
+                "Supplier": "LCSC",
+                "3D Model": "98c88bc2b9094f218f3a3e30a7012738|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "R0402_L1.0-W0.5-H0.4",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Type": "厚膜电阻",
+                "Value": "100kΩ",
+                "Tolerance": "±1%",
+                "Power(Watts)": "62.5mW",
+                "Voltage-Supply(Max)": "50V",
+                "Temperature Coefficient": "±100ppm/℃",
+                "Operating Temperature": "-55℃~+155℃",
+                "Description": "电阻类型:厚膜电阻;阻值:100kΩ;精度:±1%;功率:62.5mW;工作电压:50V;温度系数:±100ppm/℃;",
+                "DeviceName": "FRC0402F1003TS",
+                "FootprintName": "R0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "3V3",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "CS_MAIN",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUEC11": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "7eea2eeced992cd9",
+                "Designator": "C2",
+                "Device": "4256d24d6f3e1818",
+                "Unique ID": "UNIQUEC11",
+                "LCSC Part Name": "100nF ±10% 16V",
+                "Supplier Part": "C1525",
+                "Manufacturer": "SAMSUNG(三星)",
+                "Manufacturer Part": "CL05B104KO5NNNC",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Basic Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/CL05B104KO5NNNC/1877.html",
+                "Supplier": "LCSC",
+                "Footprint": "b8e95b820811bd40",
+                "3D Model": "36a51122f27c49738f86b3bfa98863e0|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "C0402_L1.0-W0.5-H0.5",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Value": "100nF",
+                "Tolerance": "±10%",
+                "Voltage Rating": "16V",
+                "Temperature Coefficient": "X7R",
+                "Name": "={Value}",
+                "Description": "容值:100nF;精度:±10%;额定电压:16V;温度系数:X7R;",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I40",
+                "DeviceName": "CL05B104KO5NNNC",
+                "FootprintName": "C0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "1V8",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUEC10": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "7eea2eeced992cd9",
+                "Designator": "C1",
+                "Device": "4256d24d6f3e1818",
+                "Unique ID": "UNIQUEC10",
+                "LCSC Part Name": "100nF ±10% 16V",
+                "Supplier Part": "C1525",
+                "Manufacturer": "SAMSUNG(三星)",
+                "Manufacturer Part": "CL05B104KO5NNNC",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Basic Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/CL05B104KO5NNNC/1877.html",
+                "Supplier": "LCSC",
+                "Footprint": "b8e95b820811bd40",
+                "3D Model": "36a51122f27c49738f86b3bfa98863e0|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "C0402_L1.0-W0.5-H0.5",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Value": "100nF",
+                "Tolerance": "±10%",
+                "Voltage Rating": "16V",
+                "Temperature Coefficient": "X7R",
+                "Name": "={Value}",
+                "Description": "容值:100nF;精度:±10%;额定电压:16V;温度系数:X7R;",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I43",
+                "DeviceName": "CL05B104KO5NNNC",
+                "FootprintName": "C0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "3V3",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUEC12": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "b232fba05f41ded7",
+                "Designator": "C8",
+                "Device": "dcce513d3cdcf81b",
+                "Unique ID": "UNIQUEC12",
+                "Footprint": "b8e95b820811bd40",
+                "Name": "={Value}",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I44",
+                "LCSC Part Name": "22uF ±20% 6.3V",
+                "Supplier Part": "C105226",
+                "Manufacturer": "SAMSUNG(三星)",
+                "Manufacturer Part": "CL05A226MQ5QUNC",
+                "Supplier Footprint": "0402",
+                "JLCPCB Part Class": "Extended Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/CL05A226MQ5QUNC/106441.html",
+                "Supplier": "LCSC",
+                "3D Model": "36a51122f27c49738f86b3bfa98863e0|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "C0402_L1.0-W0.5-H0.5",
+                "3D Model Transform": "39.37,19.685,0,0,0,0,0,0,0",
+                "Value": "22uF",
+                "Tolerance": "±20%",
+                "Voltage Rating": "6.3V",
+                "Temperature Coefficient": "X5R",
+                "Description": "容值:22uF;精度:±20%;额定电压:6.3V;温度系数:X5R;",
+                "DeviceName": "CL05A226MQ5QUNC",
+                "FootprintName": "C0402"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "1V8",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUEPD1": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "829f0cbc09581e9b",
+                "Designator": "PD1",
+                "Device": "0f3d4c60d088bbaa",
+                "Unique ID": "UNIQUEPD1",
+                "Footprint": "f546b5accf8f799f",
+                "Name": "={Manufacturer Part}",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I45",
+                "LCSC Part Name": "400nm~1100nm 16V",
+                "Supplier Part": "C6672359",
+                "Manufacturer": "OSRAM(欧司朗)",
+                "Manufacturer Part": "SFH 2705",
+                "Supplier Footprint": "SMD",
+                "JLCPCB Part Class": "Extended Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/SFH%25202705/7627415.html",
+                "Supplier": "LCSC",
+                "3D Model": "1ec931273b164c38b6e7e05d21c17a22|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "LED-SMD_L2.5-W2.2_SFH-2705",
+                "3D Model Transform": "86.614,98.8187,0,0,0,0,-0.002,0,0",
+                "Voltage - DC Reverse(Vr)": "16V",
+                "Viewing Angle": "65°",
+                "Peak Wavelength": "930nm",
+                "Spectral Range": "400nm~1100nm",
+                "Dark Current": "200pA",
+                "Operating Temperature": "-40℃~+85℃",
+                "Pd - Power Dissipation": "-",
+                "Channels": "-",
+                "Description": "直流反向耐压(Vr):16V;接收角度:65°;峰值波长:930nm;频谱范围:400nm~1100nm;暗电流:200pA;",
+                "DeviceName": "SFH 2705",
+                "FootprintName": "LED-SMD_L2.5-W2.2_SFH-2705"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "+",
+                    "number": "1",
+                    "net": "PD_GND",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "-",
+                    "number": "2",
+                    "net": "PD1_IN",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "UNIQUEPD2": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "829f0cbc09581e9b",
+                "Designator": "PD2",
+                "Device": "0f3d4c60d088bbaa",
+                "Footprint": "f546b5accf8f799f",
+                "Name": "={Manufacturer Part}",
+                "Unique ID": "UNIQUEPD2",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I46",
+                "LCSC Part Name": "400nm~1100nm 16V",
+                "Supplier Part": "C6672359",
+                "Manufacturer": "OSRAM(欧司朗)",
+                "Manufacturer Part": "SFH 2705",
+                "Supplier Footprint": "SMD",
+                "JLCPCB Part Class": "Extended Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/SFH%25202705/7627415.html",
+                "Supplier": "LCSC",
+                "3D Model": "1ec931273b164c38b6e7e05d21c17a22|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "LED-SMD_L2.5-W2.2_SFH-2705",
+                "3D Model Transform": "86.614,98.8187,0,0,0,0,-0.002,0,0",
+                "Voltage - DC Reverse(Vr)": "16V",
+                "Viewing Angle": "65°",
+                "Peak Wavelength": "930nm",
+                "Spectral Range": "400nm~1100nm",
+                "Dark Current": "200pA",
+                "Operating Temperature": "-40℃~+85℃",
+                "Pd - Power Dissipation": "-",
+                "Channels": "-",
+                "Description": "直流反向耐压(Vr):16V;接收角度:65°;峰值波长:930nm;频谱范围:400nm~1100nm;暗电流:200pA;",
+                "DeviceName": "SFH 2705",
+                "FootprintName": "LED-SMD_L2.5-W2.2_SFH-2705"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "+",
+                    "number": "1",
+                    "net": "PD_GND",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "-",
+                    "number": "2",
+                    "net": "PD2_IN",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                }
+            }
+        },
+        "gge1": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "81bc67e21deb0c78",
+                "Designator": "850nm",
+                "Device": "6153015313f0d925",
+                "Unique ID": "gge1",
+                "Footprint": "db87d2102532fb6a",
+                "Name": "={Manufacturer Part}",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I47",
+                "LCSC Part Name": "3535/850nm/42mil/W/120度/EMC/Q",
+                "Supplier Part": "C7529182",
+                "Manufacturer": "JNJOPTO(强生光电)",
+                "Manufacturer Part": "JNJ-LEJI0113W120",
+                "Supplier Footprint": "SMD3535-3P",
+                "JLCPCB Part Class": "Extended Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/JNJ-LEJI0113W120/8628790.html",
+                "Supplier": "LCSC",
+                "3D Model": "2910b2162b2f41448f3c3e648ff0530a|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "LED-SMD_3P-L3.5-W3.5_JNJ-LEJI0113W90",
+                "3D Model Transform": "137.795,137.795,0,0,0,0,0,0,0",
+                "Voltage - Forward(Vf)": "1.4V~1.8V",
+                "Pd - Power Dissipation": "-",
+                "Wavelength": "845nm~865nm",
+                "Radiant Intensity": "90mW/sr；220mW/sr",
+                "Current - DC Forward(If)": "1A",
+                "Voltage - DC Reverse(Vr)": "5V",
+                "Viewing Angle": "120°",
+                "Operating Temperature": "-40℃~+100℃",
+                "Half wave width": "40nm",
+                "Description": "正向压降(Vf):1.4V~1.8V;耗散功率(Pd):-;波长:845nm~865nm;辐射强度(Ie):90mW/sr；220mW/sr;正向电流(If):1A;直流反向耐压(Vr):5V;视角:120°;",
+                "DeviceName": "JNJ-LEJI0113W120",
+                "FootprintName": "SMD3535-3P"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "+",
+                    "number": "1",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "+",
+                    "number": "2",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                },
+                "3": {
+                    "name": "-",
+                    "number": "3",
+                    "net": "LED3-",
+                    "props": {
+                        "Pin Number": "3"
+                    }
+                }
+            }
+        },
+        "gge34": {
+            "props": {
+                "Add into BOM": "yes",
+                "Convert to PCB": "yes",
+                "Symbol": "93bc3b342f8ed466",
+                "Designator": "U1",
+                "Device": "d56f9b0f0a2c6ec1",
+                "Footprint": "17bf00a2b21a97a7",
+                "Name": "={Manufacturer Part}",
+                "Unique ID": "gge34",
+                "Reuse Block": "",
+                "Group ID": "",
+                "Channel ID": "$2I48",
+                "LCSC Part Name": "1x12P 间距:1.25mm 卧贴 系列:GH",
+                "Supplier Part": "C22370221",
+                "Manufacturer": "XUNPU(讯普)",
+                "Manufacturer Part": "WAFER-GH1.25-12PWB",
+                "Supplier Footprint": "SMD,P=1.25mm,卧贴",
+                "JLCPCB Part Class": "Extended Part",
+                "Datasheet": "https://item.szlcsc.com/datasheet/WAFER-GH1.25-12PWB/23850674.html",
+                "Supplier": "LCSC",
+                "3D Model": "cec2b7d7133146afb5fdce62197d0489|0819f05c4eef4c71ace90d822a990e87",
+                "3D Model Title": "CONN-SMD_12P-P1.25_HDGC_HDGC1257WR-S-12P",
+                "3D Model Transform": "718.896,192.913,0,0,0,0,0,-10.589,0",
+                "Pins Structure": "1x12P",
+                "Pitch": "1.25mm",
+                "Mounting Type": "卧贴",
+                "Reference Series": "GH",
+                "Number of Pins": "12P",
+                "Number of Rows": "1",
+                "Number of PINs Per Row": "12",
+                "Row Spacing": "-",
+                "Current Rating": "1A",
+                "Contact Material": "黄铜",
+                "Contact Plating": "锡",
+                "Operating Temperature": "-25℃~+85℃",
+                "Voltage Rating": "125V",
+                "Plastic Material": "LCP",
+                "Flame Retardant Rating": "-",
+                "Supplementary Features": "辅助焊脚",
+                "Color": "米色",
+                "Z-Height of the Board": "4.35mm",
+                "X-Length of Bottom Edge on Board (Spacing Line)": "18.25mm",
+                "Y-Width of Bottom Edge on Board": "5mm",
+                "Description": "插针结构:1x12P;间距:1.25mm;安装方式:卧贴;参考系列:GH;总PIN数:12P;排数:1;每排PIN数:12;行距:-;额定电流:1A;触头材质:黄铜;触头镀层:锡;工作温度:-25℃~+85℃;",
+                "DeviceName": "WAFER-GH1.25-12PWB",
+                "FootprintName": "CONN-SMD_12P-P1.25_HDGC_HDGC1257WR-S-12P"
+            },
+            "pinInfoMap": {
+                "1": {
+                    "name": "1",
+                    "number": "1",
+                    "net": "VLED",
+                    "props": {
+                        "Pin Number": "1"
+                    }
+                },
+                "2": {
+                    "name": "2",
+                    "number": "2",
+                    "net": "$2N81",
+                    "props": {
+                        "Pin Number": "2"
+                    }
+                },
+                "3": {
+                    "name": "3",
+                    "number": "3",
+                    "net": "3V3",
+                    "props": {
+                        "Pin Number": "3"
+                    }
+                },
+                "4": {
+                    "name": "4",
+                    "number": "4",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "4"
+                    }
+                },
+                "5": {
+                    "name": "5",
+                    "number": "5",
+                    "net": "GND",
+                    "props": {
+                        "Pin Number": "5"
+                    }
+                },
+                "6": {
+                    "name": "6",
+                    "number": "6",
+                    "net": "SCLK_MAIN",
+                    "props": {
+                        "Pin Number": "6"
+                    }
+                },
+                "7": {
+                    "name": "7",
+                    "number": "7",
+                    "net": "MOSI_MAIN",
+                    "props": {
+                        "Pin Number": "7"
+                    }
+                },
+                "8": {
+                    "name": "8",
+                    "number": "8",
+                    "net": "MISO_MAIN",
+                    "props": {
+                        "Pin Number": "8"
+                    }
+                },
+                "9": {
+                    "name": "9",
+                    "number": "9",
+                    "net": "CS_MAIN",
+                    "props": {
+                        "Pin Number": "9"
+                    }
+                },
+                "10": {
+                    "name": "10",
+                    "number": "10",
+                    "net": "$2N75",
+                    "props": {
+                        "Pin Number": "10"
+                    }
+                },
+                "11": {
+                    "name": "11",
+                    "number": "11",
+                    "net": "$2N74",
+                    "props": {
+                        "Pin Number": "11"
+                    }
+                },
+                "12": {
+                    "name": "12",
+                    "number": "12",
+                    "net": "$2N72",
+                    "props": {
+                        "Pin Number": "12"
+                    }
+                },
+                "13": {
+                    "name": "13",
+                    "number": "13",
+                    "net": "",
+                    "props": {
+                        "Pin Number": "13"
+                    }
+                },
+                "14": {
+                    "name": "14",
+                    "number": "14",
+                    "net": "",
+                    "props": {
+                        "Pin Number": "14"
+                    }
+                }
+            }
+        }
+    },
+    "designRule": {
+        "trackPhysics": {
+            "copperThickness1oz": {
+                "name": "copperThickness1oz",
+                "isDefault": true,
+                "unit": "mm",
+                "strokeValue": {
+                    "common": {
+                        "min": 0.127,
+                        "max": 2.54,
+                        "default": 0.254
+                    }
+                }
+            },
+            "copperThickness2oz": {
+                "name": "copperThickness2oz",
+                "isDefault": false,
+                "unit": "mm",
+                "strokeValue": {
+                    "common": {
+                        "min": 0.203,
+                        "max": 2.54,
+                        "default": 0.254
+                    }
+                }
+            }
+        },
+        "netRule": {
+            "VLED": {
+                "net": "VLED",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "SCLK_MAX": {
+                "net": "SCLK_MAX",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "MISO_MAX": {
+                "net": "MISO_MAX",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "MOSI_MAX": {
+                "net": "MOSI_MAX",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "CS_MAX": {
+                "net": "CS_MAX",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "LED3-": {
+                "net": "LED3-",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "PD1_IN": {
+                "net": "PD1_IN",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "PD2_IN": {
+                "net": "PD2_IN",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "GND": {
+                "net": "GND",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "1V8": {
+                "net": "1V8",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "LED1-": {
+                "net": "LED1-",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "LED2-": {
+                "net": "LED2-",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "$2N24": {
+                "net": "$2N24",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "PD_GND": {
+                "net": "PD_GND",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "3V3": {
+                "net": "3V3",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "SCLK_MAIN": {
+                "net": "SCLK_MAIN",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "MOSI_MAIN": {
+                "net": "MOSI_MAIN",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "CS_MAIN": {
+                "net": "CS_MAIN",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "MISO_MAIN": {
+                "net": "MISO_MAIN",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "$2N72": {
+                "net": "$2N72",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "$2N74": {
+                "net": "$2N74",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "$2N75": {
+                "net": "$2N75",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            },
+            "$2N81": {
+                "net": "$2N81",
+                "ruleMap": {
+                    "TrackPhysics": ""
+                }
+            }
+        }
+    },
+    "differentialPair": {},
+    "netClass": {},
+    "equalLengthNetGroup": {}
+}
