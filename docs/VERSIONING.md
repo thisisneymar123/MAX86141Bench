@@ -37,6 +37,9 @@ Use GitHub Releases for version notes and downloadable firmware, Compare
 for version differences, and pull requests for review/verification history.
 The initial import commit preserves the pre-fix source baseline.
 
+This documents the review process, not a claim that server-enforced branch
+protection has been configured. CI results must still be inspected before merging.
+
 Use `git revert` for an intentional rollback and assign a new version after
 verification. Do not use force-push or move a published tag to conceal a
 previous version.
