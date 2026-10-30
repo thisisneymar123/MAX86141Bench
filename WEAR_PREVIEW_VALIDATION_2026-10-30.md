@@ -30,6 +30,10 @@ successful Git checkout.
   extraCSV could evade sample closure. Both fixed with RED/GREEN regressions.
 - Additional regression covers queued STOP not being cleared before capture,
   and metadata correctly recording PA0/offset8192 in dark mode.
+- Shutdown exceptions now clear the port reference and always notify the GUI
+  with OFF unverified rather than leaving it waiting indefinitely. Two failing
+  regressions reproduced the problem before the fix. Chinese display mapping
+  is tested independently from unchanged protocol/CSV strings.
 
 ## Actually Executed
 
@@ -37,11 +41,11 @@ successful Git checkout.
 | --- | --- |
 | Complete project Python suite, GCC onPATH |75/75 passed, no skips |
 | Native C++ suite |98/98 passed |
-| Pure host protocol/worker tests |23/23 passed |
+| Pure host protocol/worker/Chinese mapping tests |28/28 passed |
 | ESP32-S3 PlatformIO build |SUCCESS; RAM21376B, program323953B |
 | Source Tk GUI demo |2s complete300 synthetic rows; no serial; exit0 |
 | Windows frozen EXE demo |2s complete300 synthetic rows; no serial; exit0 |
-| GUI layout inspection |both plots, controls, stats, output and log visible |
+| Chinese GUI layout inspection |both plots, controls, stats, output and log visible |
 
 Firmware image size324320B, SHA256
 `3d55a188c3e2d67b21759111d947d715696043c7fa795b9ecd81f90695a61e04`.

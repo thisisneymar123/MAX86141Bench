@@ -12,18 +12,17 @@ from tkinter import filedialog, messagebox, ttk
 
 from .core import Settings
 from .worker import DemoWorker, SerialWorker
+from .i18n import MODE_LABELS, VIEW_LABELS, mode_label, mode_value, power_label, state_label, view_value
 
 
 COLORS = {0: "#626b75", 1: "#bd3e4a", 2: "#168575", 3: "#7957a4"}
-LABELS = {0: "LED-off", 1: "660 nm", 2: "770 nm", 3: "850 nm"}
+LABELS = {0: "LED 关闭", 1: "660 nm", 2: "770 nm", 3: "850 nm"}
 SAFETY = (
-    "Experimental raw acquisition only. This software and board have not been qualified "
-    "for medical or human-contact safety.\n\n"
-    "The operator is responsible for a suitable insulated enclosure, electrical isolation, "
-    "optical/thermal exposure limits and safe skin contact. Software cannot verify these. "
-    "Do not view LEDs directly or use on broken skin. Do not use for diagnosis.\n\n"
-    "Current is fixed; one recording is limited to 60 seconds without automatic restart. "
-    "No SpO2, HbO/HbR or clinical result is calculated. Proceed with raw acquisition?"
+    "本软件仅用于实验性原始信号采集。本软件和板卡尚未通过医疗用途或人体接触安全资格验证。\n\n"
+    "操作人员须独立确认绝缘外壳、电气隔离、光学与温升暴露限值，以及皮肤接触安全。"
+    "软件无法验证这些条件。请勿直视 LED，请勿在破损皮肤上使用，请勿用于诊断。\n\n"
+    "电流设置固定，单次采集最长 60 秒，不会自动续采。软件不计算血氧、HbO/HbR 或其他临床结果。"
+    "是否继续原始信号采集？"
 )
 
 
@@ -42,11 +41,11 @@ class TracePlot(tk.Canvas):
     def draw(self):
         self.delete("all")
         width, height = max(self.winfo_width(), 300), max(self.winfo_height(), 90)
-        left, right, top, bottom = 74, width - 20, 34, height - 32
+        left, right, top, bottom = 74, width - 20, 34, height - 44
         selected = {led: values for led, values in self.data.items() if
                     values and (self.view_led is None or led == self.view_led)}
         self.create_text(12, 15, anchor="w", text=f"PPG{self.channel}", fill="#222b33", font=("Segoe UI", 10, "bold"))
-        self.create_text(right, 15, anchor="e", text="Raw ADC counts", fill="#626b75", font=("Segoe UI", 9))
+        self.create_text(right, 15, anchor="e", text="原始 ADC 码值", fill="#626b75", font=("Segoe UI", 9))
         if selected:
             xmax = max(points[-1][0] for points in selected.values())
             xmin = max(0, xmax - 12)
@@ -64,7 +63,7 @@ class TracePlot(tk.Canvas):
         for tick in range(5):
             x = left + (right - left) * tick / 4
             self.create_text(x, bottom + 13, text=f"{xmin+(xmax-xmin)*tick/4:.1f}", fill="#626b75", font=("Segoe UI", 8))
-        self.create_text((left + right) / 2, height - 5, text="FIFO-read elapsed (s)", fill="#626b75", font=("Segoe UI", 8))
+        self.create_text((left + right) / 2, height - 3, anchor="s", text="FIFO 读取时间（秒）", fill="#626b75", font=("Segoe UI", 8))
         for led, points in visible.items():
             coordinates = []
             for x, y in points:
@@ -81,17 +80,17 @@ class Application:
         self.connected = False; self.busy = False; self.closing = False
         self.samples = defaultdict(lambda: deque(maxlen=1500))
         self.total_rows = 0
-        self.mode = tk.StringVar(value="wear")
+        self.mode = tk.StringVar(value=mode_label("wear"))
         self.seconds = tk.StringVar(value=str(args.seconds))
-        self.view = tk.StringVar(value="All")
+        self.view = tk.StringVar(value=VIEW_LABELS[0])
         self.output = tk.StringVar(value=str(Path.home() / "Documents" / "MAX86141 captures"))
-        self.state = tk.StringVar(value="SIMULATED / disconnected" if args.demo else "DISCONNECTED")
-        self.power = tk.StringVar(value="SIMULATED" if args.demo else "OFF UNVERIFIED")
-        self.device = tk.StringVar(value="No serial port opened")
-        self.count = tk.StringVar(value="0 rows")
+        self.state = tk.StringVar(value=state_label("SIMULATED / disconnected" if args.demo else "DISCONNECTED"))
+        self.power = tk.StringVar(value=power_label(False, simulated=args.demo))
+        self.device = tk.StringVar(value="未打开串口")
+        self.count = tk.StringVar(value="0 行")
         self.path = tk.StringVar(value="")
         self.ack = tk.BooleanVar(value=args.demo)
-        root.title("MAX86141 Raw Acquisition" + (" - SIMULATED" if args.demo else ""))
+        root.title("MAX86141 原始信号采集" + (" - 模拟数据" if args.demo else ""))
         screen_w, screen_h = root.winfo_screenwidth(), root.winfo_screenheight()
         width, height = min(1100, screen_w - 80), min(825, screen_h - 100)
         root.geometry(f"{width}x{height}+{max(0,(screen_w-width)//2)}+{max(0,(screen_h-height)//2)}")
@@ -117,28 +116,28 @@ class Application:
         outer = ttk.Frame(self.root, padding=14); outer.pack(fill="both", expand=True)
         header = ttk.Frame(outer); header.pack(fill="x")
         ttk.Label(header, text="MAX86141", font=("Segoe UI", 17, "bold")).pack(side="left")
-        ttk.Label(header, text="RAW / EXPERIMENTAL" + (" / SIMULATED" if self.args.demo else ""),
+        ttk.Label(header, text="原始数据 / 实验用途" + (" / 模拟数据" if self.args.demo else ""),
                   foreground="#965711").pack(side="left", padx=16)
-        self.connect_button = ttk.Button(header, text="Connect C8", command=self.connect)
+        self.connect_button = ttk.Button(header, text="连接 C8", width=9, command=self.connect)
         self.connect_button.pack(side="right")
         ttk.Label(outer, textvariable=self.device, foreground="#626b75").pack(anchor="w", pady=(5, 12))
         toolbar = ttk.Frame(outer); toolbar.pack(fill="x")
-        ttk.Label(toolbar, text="Mode").pack(side="left")
-        self.mode_box = ttk.Combobox(toolbar, textvariable=self.mode, values=("wear", "led1", "led2", "led3", "dark"),
-                                     width=10, state="readonly")
-        self.mode_box.pack(side="left", padx=(6, 18))
-        ttk.Label(toolbar, text="Duration (s)").pack(side="left")
-        self.duration = ttk.Spinbox(toolbar, from_=1, to=60, textvariable=self.seconds, width=5)
-        self.duration.pack(side="left", padx=(6, 18))
-        ttk.Label(toolbar, text="View").pack(side="left")
-        view = ttk.Combobox(toolbar, textvariable=self.view, values=("All", "660 nm", "770 nm", "850 nm", "LED-off"),
-                            width=10, state="readonly")
+        ttk.Label(toolbar, text="采集模式").pack(side="left")
+        self.mode_box = ttk.Combobox(toolbar, textvariable=self.mode, values=MODE_LABELS,
+                                     width=17, state="readonly")
+        self.mode_box.pack(side="left", padx=(6, 12))
+        ttk.Label(toolbar, text="时长（秒）").pack(side="left")
+        self.duration = ttk.Spinbox(toolbar, from_=1, to=60, textvariable=self.seconds, width=4)
+        self.duration.pack(side="left", padx=(6, 12))
+        ttk.Label(toolbar, text="显示波长").pack(side="left")
+        view = ttk.Combobox(toolbar, textvariable=self.view, values=VIEW_LABELS,
+                            width=9, state="readonly")
         view.pack(side="left", padx=6); view.bind("<<ComboboxSelected>>", lambda _: self.redraw())
-        self.stop_button = ttk.Button(toolbar, text="Stop", command=self.worker.stop, state="disabled")
+        self.stop_button = ttk.Button(toolbar, text="停止", width=6, command=self.worker.stop, state="disabled")
         self.stop_button.pack(side="right")
-        self.start_button = ttk.Button(toolbar, text="Start", command=self.start, state="disabled")
+        self.start_button = ttk.Button(toolbar, text="开始", width=6, command=self.start, state="disabled")
         self.start_button.pack(side="right", padx=8)
-        safety = ttk.Checkbutton(outer, text="I accept the experimental-use safety notice", variable=self.ack,
+        safety = ttk.Checkbutton(outer, text="我已阅读并接受实验用途安全须知", variable=self.ack,
                                  command=self.buttons)
         safety.pack(anchor="w", pady=(10, 6))
         status = ttk.Frame(outer); status.pack(fill="x", pady=(0, 8))
@@ -155,13 +154,14 @@ class Application:
         self.stats = ttk.Label(footer, text="PPG1: --       PPG2: --", foreground="#626b75")
         self.stats.pack(fill="x", pady=(0, 8))
         folder = ttk.Frame(footer); folder.pack(fill="x")
-        ttk.Label(folder, text="Output").pack(side="left")
+        ttk.Label(folder, text="输出目录").pack(side="left")
         ttk.Entry(folder, textvariable=self.output).pack(side="left", fill="x", expand=True, padx=8)
-        ttk.Button(folder, text="Browse", command=self.browse).pack(side="left")
-        ttk.Button(folder, text="Open Folder", command=self.open_folder).pack(side="left", padx=(6, 0))
+        ttk.Button(folder, text="选择目录", command=self.browse).pack(side="left")
+        ttk.Button(folder, text="打开目录", command=self.open_folder).pack(side="left", padx=(6, 0))
         path_label = ttk.Label(footer, textvariable=self.path, foreground="#626b75", wraplength=1000)
         path_label.pack(anchor="w", pady=5)
         footer.bind("<Configure>", lambda event: path_label.configure(wraplength=max(300, event.width)))
+        ttk.Label(footer, text="设备原始日志", foreground="#626b75").pack(anchor="w", pady=(0, 3))
         self.log = tk.Text(footer, height=4, background="#ffffff", foreground="#46525b", relief="solid",
                            borderwidth=1, font=("Consolas", 9), state="disabled")
         self.log.pack(fill="x")
@@ -176,7 +176,7 @@ class Application:
     def buttons(self):
         self.start_button.configure(state="normal" if self.connected and not self.busy and self.ack.get() and not self.closing else "disabled")
         self.stop_button.configure(state="normal" if self.busy else "disabled")
-        self.connect_button.configure(text="Disconnect" if self.connected else "Connect C8",
+        self.connect_button.configure(text="断开连接" if self.connected else "连接 C8",
                                       state="disabled" if self.busy or self.closing else "normal")
         self.mode_box.configure(state="disabled" if self.busy else "readonly")
         self.duration.configure(state="disabled" if self.busy else "normal")
@@ -185,23 +185,25 @@ class Application:
 
     def start(self, safety_prompt=True):
         if not self.connected or self.busy or not self.ack.get(): return
-        try: settings = Settings(self.mode.get(), int(self.seconds.get()))
-        except ValueError as exc: messagebox.showerror("Capture settings", str(exc)); return
-        if safety_prompt and not self.args.demo and not messagebox.askokcancel("Experimental-use safety", SAFETY): return
+        try: settings = Settings(mode_value(self.mode.get()), int(self.seconds.get()))
+        except ValueError:
+            messagebox.showerror("采集设置错误", "请选择有效的采集模式，时长必须为 1 至 60 秒。")
+            return
+        if safety_prompt and not self.args.demo and not messagebox.askokcancel("实验用途安全须知", SAFETY): return
         for plot in self.plots: plot.reset()
-        self.samples.clear(); self.total_rows = 0; self.count.set("0 rows"); self.path.set("")
+        self.samples.clear(); self.total_rows = 0; self.count.set("0 行"); self.path.set("")
         self.progress.configure(maximum=settings.seconds); self.progress["value"] = 0
-        self.busy = True; self.state.set("STARTING"); self.buttons()
+        self.busy = True; self.state.set(state_label("STARTING")); self.buttons()
         self.worker.submit("capture", settings=settings, folder=Path(self.output.get()))
 
     def redraw(self):
-        selected = {"All": None, "660 nm": 1, "770 nm": 2, "850 nm": 3, "LED-off": 0}[self.view.get()]
+        selected = view_value(self.view.get())
         summary = []
         for plot in self.plots:
             plot.view_led = selected; plot.draw()
             data = [v for (channel, led), values in self.samples.items() if channel == plot.channel and
                     (selected is None or selected == led) for v in values]
-            summary.append(f"PPG{plot.channel}: mean {sum(data)/len(data):.2f}, range {min(data)}..{max(data)}" if data else f"PPG{plot.channel}: --")
+            summary.append(f"PPG{plot.channel}：均值 {sum(data)/len(data):.2f}，范围 {min(data)}..{max(data)}" if data else f"PPG{plot.channel}：--")
         self.stats.configure(text="     |     ".join(summary))
 
     def poll(self):
@@ -211,22 +213,27 @@ class Application:
             except queue.Empty: break
             if kind == "sample":
                 self.plots[data.ppg-1].add(data); self.samples[(data.ppg, data.led)].append(data.value)
-                self.total_rows += 1; self.count.set(f"{self.total_rows} rows")
+                self.total_rows += 1; self.count.set(f"{self.total_rows} 行")
                 self.progress["value"] = data.elapsed_ms / 1000; changed = True
-            elif kind == "connected": self.connected = True; self.device.set(data); self.state.set("SIMULATED READY" if self.args.demo else "CONNECTED / OFF")
-            elif kind == "disconnected": self.connected = False; self.device.set("No serial port opened"); self.state.set("DISCONNECTED")
+            elif kind == "connected":
+                self.connected = True
+                self.device.set("模拟数据 / 未连接设备" if self.args.demo else data)
+                self.state.set(state_label("SIMULATED READY" if self.args.demo else "CONNECTED / OFF"))
+            elif kind == "disconnected":
+                self.connected = False; self.device.set("未打开串口")
+                self.state.set(state_label("DISCONNECTED"))
             elif kind == "off":
-                self.power.set("SIMULATED" if self.args.demo else "OFF VERIFIED" if data else "OFF UNVERIFIED")
+                self.power.set(power_label(data, simulated=self.args.demo))
                 self.power_label.configure(foreground="#626b75" if self.args.demo else "#18734b" if data else "#a13232")
-            elif kind == "state": self.state.set(data)
+            elif kind == "state": self.state.set(state_label(data))
             elif kind == "result":
                 self.busy = False; self.path.set(data["prefix"])
-                if data.get("error"): self.add_log("INCOMPLETE: " + data["error"])
-            elif kind == "error": self.busy = False; self.state.set("ERROR"); self.add_log(data)
+                if data.get("error"): self.add_log("采集未完成：" + data["error"])
+            elif kind == "error": self.busy = False; self.state.set(state_label("ERROR")); self.add_log(data)
             elif kind == "log": self.add_log(data)
             elif kind == "closed":
                 if not data and not self.args.demo:
-                    messagebox.showwarning("OFF unverified", "Power-off could not be confirmed. Remove MAX power before handling the board.")
+                    messagebox.showwarning("供电关闭未确认", "无法确认 MAX 供电已关闭。请先断开 MAX 供电，再接触或操作板卡。")
                 self.root.destroy(); return
         if changed: self.redraw()
         self.buttons(); self.root.after(75, self.poll)
@@ -237,7 +244,7 @@ class Application:
         self.log.see("end"); self.log.configure(state="disabled")
 
     def browse(self):
-        folder = filedialog.askdirectory(initialdir=self.output.get())
+        folder = filedialog.askdirectory(title="选择采集数据输出目录", initialdir=self.output.get())
         if folder: self.output.set(folder)
 
     def open_folder(self):
@@ -247,7 +254,7 @@ class Application:
 
     def close(self):
         if self.closing: return
-        self.closing = True; self.state.set("STOPPING / WAITING FOR OFF")
+        self.closing = True; self.state.set(state_label("STOPPING / WAITING FOR OFF"))
         self.buttons(); self.worker.close()
 
     def screenshot(self):
@@ -263,12 +270,12 @@ class Application:
             self.root.update_idletasks()
             x, y = self.root.winfo_rootx(), self.root.winfo_rooty()
             ImageGrab.grab(bbox=(x, y, x+self.root.winfo_width(), y+self.root.winfo_height())).save(self.args.screenshot)
-        except Exception as exc: self.add_log("Screenshot: " + str(exc))
+        except Exception as exc: self.add_log("窗口截图失败：" + str(exc))
         finally: self.root.attributes("-topmost", previous_topmost)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="MAX86141 实验性原始信号采集上位机")
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--auto-start", action="store_true")
     parser.add_argument("--seconds", type=int, default=10, choices=range(1, 61))
@@ -276,7 +283,7 @@ def main():
     parser.add_argument("--quit-after", type=float)
     args = parser.parse_args()
     if (args.auto_start or args.quit_after or args.screenshot) and not args.demo:
-        parser.error("Automatic QA options require --demo and never open hardware")
+        parser.error("自动化界面测试参数必须与 --demo 一起使用，不会打开真实设备")
     if sys.platform == "win32":
         import ctypes
         try: ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))

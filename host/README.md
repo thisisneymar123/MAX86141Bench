@@ -1,4 +1,21 @@
-# MAX86141 Raw Acquisition Host
+# MAX86141 原始采集上位机
+
+界面控件、状态、采集模式、图轴及安全提示均为中文。设备原始日志、串口命令、
+CSV 列名和原始 ADC 数据保持原样，不翻译或修改证据。中文模式对应协议如下：
+三波长原始采集=`wear`；单波长=`stream 1/2/3`；LED 关闭暗基线=`dark`。
+
+Windows 启动命令（在仓库根目录执行）：
+
+```powershell
+python -m pip install -r host/requirements.txt
+python -m host.app
+```
+
+连接后选择模式和 1 至 60 秒时长，阅读实验用途安全须知后开始。只有新鲜供电状态
+读回确认后，界面才显示“供电关闭已确认”；关闭串口不等于供电已确认关闭。
+模拟界面始终标记“模拟数据 / 未连接设备”，不得作为实机或人体安全通过的证据。
+
+以下为完整的技术约束与数据格式说明。
 
 Experimental on-body raw acquisition software. The board and software are not
 qualified medical equipment and do not establish human-contact safety. No SpO2,

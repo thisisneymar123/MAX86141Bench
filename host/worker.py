@@ -113,10 +113,19 @@ class SerialWorker:
         self.event("connected", target.device + " / " + target.serial_number)
 
     def _disconnect(self):
-        if self.port is not None:
-            self._safe_off()
-            self.port.close(); self.port = None
-        self.event("disconnected", self.off_verified)
+        try:
+            if self.port is not None:
+                try:
+                    self._safe_off()
+                finally:
+                    self.port.close()
+        except Exception:
+            self.off_verified = False
+            self.event("off", False)
+            raise
+        finally:
+            self.port = None
+            self.event("disconnected", self.off_verified)
 
     def _capture(self, settings, folder):
         if self.port is None: raise RuntimeError("Connect C8 first")
@@ -172,18 +181,26 @@ class SerialWorker:
             self.event("state", "COMPLETE" if report["complete"] else "INCOMPLETE")
 
     def run(self):
-        while not self.close_requested.is_set():
+        try:
+            while not self.close_requested.is_set():
+                try:
+                    action, args = self.commands.get(timeout=0.1)
+                    if action == "connect": self._connect()
+                    elif action == "disconnect": self._disconnect()
+                    elif action == "capture": self._capture(**args)
+                except queue.Empty:
+                    continue
+                except Exception as exc:
+                    self.event("error", str(exc))
+        finally:
             try:
-                action, args = self.commands.get(timeout=0.1)
-                if action == "connect": self._connect()
-                elif action == "disconnect": self._disconnect()
-                elif action == "capture": self._capture(**args)
-            except queue.Empty:
-                continue
+                if self.port is not None: self._disconnect()
             except Exception as exc:
+                self.off_verified = False
+                self.event("off", False)
                 self.event("error", str(exc))
-        if self.port is not None: self._disconnect()
-        self.event("closed", self.off_verified)
+            finally:
+                self.event("closed", self.off_verified)
 
 
 class DemoWorker(SerialWorker):
