@@ -67,6 +67,26 @@ static void assert_invalid_arguments(const char* input) {
     TEST_ASSERT_EQUAL_UINT8(0, command.seconds);
 }
 
+static void test_dark_defaults_and_boundaries() {
+    const char* inputs[] = {"dark", "dark 1", "dark 60", " \tDaRk 17 \r\n"};
+    const uint8_t seconds[] = {10, 1, 60, 17};
+    for (unsigned i = 0; i < 4; ++i) {
+        const ParsedCommand command = parseCommand(inputs[i]);
+        TEST_ASSERT_EQUAL_INT(static_cast<int>(ParseError::NONE), static_cast<int>(command.error));
+        TEST_ASSERT_NOT_EQUAL(static_cast<int>(CommandType::INVALID), static_cast<int>(command.type));
+        TEST_ASSERT_EQUAL_UINT8(0, command.led);
+        TEST_ASSERT_EQUAL_UINT8(seconds[i], command.seconds);
+        TEST_ASSERT_EQUAL_INT(static_cast<int>(CommandType::DARK), static_cast<int>(command.type));
+    }
+}
+
+static void test_dark_rejects_invalid_duration_and_extra_tokens() {
+    const char* inputs[] = {"dark 0", "dark 61", "dark -1", "dark 1.5", "dark +2",
+                            "dark x", "dark 3x", "dark 2 extra", "dark 1 2",
+                            "dark 999999999999999999999999999999"};
+    for (const char* input : inputs) assert_invalid_arguments(input);
+}
+
 static void test_stream_rejects_missing_or_invalid_led() {
     const char* inputs[] = {"stream", "stream 0", "stream 4", "stream -1",
                             "stream x", "stream 1.0", "stream 12"};
@@ -593,6 +613,8 @@ static void test_optical_capture_warning_stays_warning_not_failure() {
 
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_dark_defaults_and_boundaries);
+    RUN_TEST(test_dark_rejects_invalid_duration_and_extra_tokens);
     RUN_TEST(test_simple_commands);
     RUN_TEST(test_ascii_case_and_whitespace_normalization);
     RUN_TEST(test_stream_defaults_and_duration_boundaries);

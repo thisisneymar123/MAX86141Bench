@@ -70,11 +70,13 @@ static void test_confirmed_loss_restricts_powered_commands_until_probe_reset() {
     TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::IDCHECK, 0));
     TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::CABLE, 0));
     TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::STREAM, 0));
+    TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::DARK, 0));
     TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::TEST, 0));
     TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::NEXT, 0));
     guard.reset(true);
     TEST_ASSERT_TRUE(commandAllowed(guard, CommandType::RAILS, 0));
     TEST_ASSERT_TRUE(commandAllowed(guard, CommandType::STREAM, 0));
+    TEST_ASSERT_TRUE(commandAllowed(guard, CommandType::DARK, 0));
 }
 
 static void test_waiting_for_first_host_never_enables_io_or_confirms_loss() {

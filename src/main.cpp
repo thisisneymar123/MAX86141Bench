@@ -357,6 +357,7 @@ const char *resultName(AssessmentResult result) {
 void help() {
     console.println("Commands: probe | idcheck | test | next | stream <1|2|3> [seconds] | cable | rails [seconds] | stop | status | help");
     console.println("stream defaults to 10 seconds; maximum 60 seconds.");
+    console.println("dark [seconds]: LED-off baseline, default 10, maximum 60.");
     console.println("rails defaults to 30 seconds; maximum 60 seconds; power measurement only, no SPI/LED configuration.");
 }
 
@@ -565,6 +566,7 @@ const char *diagnosticCommandName(CommandType command) {
     switch (command) {
         case CommandType::PROBE: return "probe";
         case CommandType::STREAM: return "stream";
+        case CommandType::DARK: return "dark";
         case CommandType::STATUS: return "status";
         case CommandType::STOP: return "stop";
         case CommandType::TEST: return "test";
@@ -592,7 +594,8 @@ void executeCommand() {
     }
     const bool busy = testActive || runner.streaming() || railMeasurement.active();
     if (busy && (command.type == CommandType::PROBE || command.type == CommandType::TEST ||
-                 command.type == CommandType::STREAM || command.type == CommandType::CABLE ||
+                 command.type == CommandType::STREAM || command.type == CommandType::DARK ||
+                 command.type == CommandType::CABLE ||
                  command.type == CommandType::RAILS || command.type == CommandType::IDCHECK)) {
         cancel("busy; issue a new command after shutdown");
         return;
@@ -648,6 +651,12 @@ void executeCommand() {
             if (!runner.ready() || !powerSafetyCheck(&console) ||
                 !runner.startStream(command.led, command.seconds, console))
                 cancel("stream start failed");
+            break;
+        case CommandType::DARK:
+            diagnosticCommand = "dark";
+            if (!runner.ready() || !powerSafetyCheck(&console) ||
+                !runner.startDarkStream(command.seconds, console))
+                cancel("dark start failed");
             break;
         default: cancel("invalid command"); break;
     }

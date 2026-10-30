@@ -38,6 +38,7 @@ class Max86141Runner {
     bool probe(Print &out);
     bool captureLed(uint8_t led, CaptureStats &stats, Print &out);
     bool startStream(uint8_t led, uint16_t seconds, Print &out);
+    bool startDarkStream(uint16_t seconds, Print &out);
     void pollStream(Print &out);
     bool stop(Print &out);
     void abortOutput();

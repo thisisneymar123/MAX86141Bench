@@ -525,10 +525,14 @@ bool Max86141Runner::configureLed(uint8_t led, Print &out) {
     if (!safetyOk(out)) return false;
     if (!finishShutdown(out)) return false;
     if (!probePassed_) return fail("successful probe required", out);
-    if (led < 1 || led > 3) return fail("invalid physical LED", out);
+    if (led > 3) return fail("invalid physical LED", out);
+    const bool dark = led == 0;
     Configuration config;
     config.singlePpg = false;
     config.lowPower = true;
+    config.alcDisabled = false;
+    config.addOffset = dark;
+    config.ppg1Range = config.ppg2Range = AdcRange::Microamps16;
     config.sampleRate = SampleRate::Sps25;
     config.integrationTime = IntegrationTime::Us117_3;
     config.ledSettling = LedSettling::Us12;
@@ -543,8 +547,9 @@ bool Max86141Runner::configureLed(uint8_t led, Print &out) {
         config.ledCurrent[i] = 0;
         config.ledRange[i] = LedRange::Milliamp31;
     }
-    config.sequence[0] = static_cast<LedSequence>(led);
-    config.ledCurrent[led - 1] = LED_PA;
+    // Keep one exposure for dual-PD FIFO timing even when every emitter is off.
+    config.sequence[0] = dark ? LedSequence::Led1 : static_cast<LedSequence>(led);
+    if (!dark) config.ledCurrent[led - 1] = LED_PA;
     if (!check(device_.configure(config, true), out)) {
         resetConfigurationPassed_ = false;
         return false;
@@ -667,6 +672,14 @@ bool Max86141Runner::startStream(uint8_t led, uint16_t seconds, Print &out) {
     diagnosticLed_ = led;
     streamDuration_ = static_cast<uint32_t>(seconds) * 1000;
     if (!configureLed(led, out)) return false;
+    if (led == 0) {
+        out.println("DARK_CONFIG mode=led_off alc=on offset_counts=8192");
+        delay(2);
+        out.println("DARK_CONFIG led1_6_pa=0 pilot_pa=0 verified=yes");
+        delay(2);
+        out.println("DARK_CONFIG range_nA=16384 sps=25 tint_us=117.3");
+        delay(2);
+    }
     streamStats_ = CaptureStats{};
     streamStart_ = lastPoll_ = millis();
     streamSettling_ = true;
@@ -674,6 +687,10 @@ bool Max86141Runner::startStream(uint8_t led, uint16_t seconds, Print &out) {
     lastStatus_ = "stream settling";
     if (!printHeader(out)) return false;
     return true;
+}
+
+bool Max86141Runner::startDarkStream(uint16_t seconds, Print &out) {
+    return startStream(0, seconds, out);
 }
 
 void Max86141Runner::pollStream(Print &out) {

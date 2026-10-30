@@ -1,10 +1,17 @@
 # MAX86141 工程板上电与光学验证
 
-**当前版本：`20261029-v1`，工程预发布。** 私有仓库为
+**当前版本：`20261030-v1`，工程预发布。** 私有仓库为
 [MAX86141Bench](https://github.com/thisisneymar123/MAX86141Bench)，
-[版本说明](docs/releases/20261029-v1.md)、[版本管理](docs/VERSIONING.md)、
+[版本说明](docs/releases/20261030-v1.md)、[版本管理](docs/VERSIONING.md)、
 [10-29实机记录](HIL_RETEST_2026-10-29.md)。版本号采用北京时间日期加当日序号，
 源码经分支/PR记录，编译固件随同名Release发布；不能把新源码等同于板内固件已更新。
+
+**10-30 LED-off暗基线：** 新增独立 `dark [seconds]`，六路LED及pilot电流全部置零并验证，
+双PD、25sps、ALC开启，ADD_OFFSET=8192码。dark CSV保留原始值、LED/波长均为0，
+校正值使用有符号raw-8192，不截负值；这不是隔离的PD本体暗电流或整板验收。
+仅更新C8应用区并完整回读校验，未操作另一块ECG板。结果与限制见
+[LED-off实机记录](HIL_DARK_2026-10-30.md)。以下10-29段落是历史阶段，USB瞬时异常
+及三轮60秒后续验证以[USB恢复记录](HIL_USB_RECOVERY_2026-10-30.md)为准。
 
 **10-29最新实测：** 用户报告更换同型号MAX86141并修复短路后，通信已恢复。
 本版修复重复probe在传感器1V8未建立时要求shutdown读回的问题，仅预供电阶段
