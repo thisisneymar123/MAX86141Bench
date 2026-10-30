@@ -37,29 +37,62 @@ class GpioIdPort {
 
 Max86141Runner::Max86141Runner() : spi_(FSPI), device_(NIRS_CS, spi_, SPI_CLOCK_HZ) {}
 
+void Max86141Runner::notifyFailure(const char *kind, const char *site, const char *detail,
+                                  int available, size_t requested, size_t written) {
+    if (failureObserver_) failureObserver_(kind, site, detail, available, requested, written);
+}
+
+void Max86141Runner::resetDiagnosticCounters() {
+    streamStats_ = CaptureStats{};
+    txAcceptedRows_ = 0;
+    diagnosticLed_ = 0;
+    diagnosticAcquisitionStarted_ = false;
+    streamDuration_ = 0;
+}
+
+StreamDiagnosticSnapshot Max86141Runner::diagnosticSnapshot(uint32_t now) const {
+    StreamDiagnosticSnapshot event;
+    event.atMs = now;
+    event.detail = lastStatus_;
+    event.ready = probePassed_;
+    event.transport = transportStarted_;
+    event.streaming = streaming_;
+    event.settling = streaming_ && streamSettling_;
+    event.led = diagnosticLed_;
+    event.elapsedMs = diagnosticAcquisitionStarted_ ? now - acquisitionStart_ : 0;
+    event.durationMs = streamDuration_;
+    event.count1 = streamStats_.ppg1.count;
+    event.count2 = streamStats_.ppg2.count;
+    event.txAcceptedRows = txAcceptedRows_;
+    event.overflow = streamStats_.fifoOverflowCount;
+    event.invalidTags = streamStats_.invalidTagCount;
+    event.acquisitionError = streamStats_.acquisitionError;
+    return event;
+}
+
 uint16_t Max86141Runner::wavelength(uint8_t led) {
     static const uint16_t wavelengths[] = {0, 660, 770, 850};
     return led <= 3 ? wavelengths[led] : 0;
 }
 
-bool Max86141Runner::finishShutdown(Print &out) {
+bool Max86141Runner::finishShutdown(Print &out, ShutdownVerification verification) {
     streaming_ = false;
     activeLed_ = 0;
     if (!transportStarted_) return true;
+    if (verification == ShutdownVerification::RequestOnly) {
+        requestShutdown();
+        out.println("SHUTDOWN request only; unverified before sensor 1V8");
+        return true;
+    }
     // setShutdown requires successful identification. Still request shutdown on
     // a wrong/absent part with a raw transaction, without trusting its identity.
     MAX86141Status status = device_.setShutdown(true);
     if (transportStarted_ && status == Status::NotInitialized) {
-        spi_.beginTransaction(SPISettings(SPI_CLOCK_HZ, MSBFIRST, SPI_MODE0));
-        digitalWrite(NIRS_CS, LOW);
-        spi_.transfer(REG_SYSTEM_CONTROL);
-        spi_.transfer(SPI_WRITE_COMMAND);
-        spi_.transfer(SYSTEM_SHUTDOWN);
-        digitalWrite(NIRS_CS, HIGH);
-        spi_.endTransaction();
+        requestShutdown();
         return true; // Request only: communication cannot be confirmed here.
     }
     if (status != Status::Ok) {
+        notifyFailure("shutdown_failure", "shutdown_write", MAX86141::statusString(status));
         lastSucceeded_ = false;
         probePassed_ = false;
         lastStatus_ = "shutdown request failed";
@@ -69,6 +102,7 @@ bool Max86141Runner::finishShutdown(Print &out) {
     uint8_t actual = 0;
     status = device_.readRegister(REG_SYSTEM_CONTROL, actual);
     if (status != Status::Ok || !(actual & SYSTEM_SHUTDOWN)) {
+        notifyFailure("shutdown_failure", "shutdown_readback", "shutdown readback failed");
         lastSucceeded_ = false;
         probePassed_ = false;
         lastStatus_ = "shutdown readback failed";
@@ -78,8 +112,19 @@ bool Max86141Runner::finishShutdown(Print &out) {
     return true;
 }
 
+void Max86141Runner::requestShutdown() {
+    spi_.beginTransaction(SPISettings(SPI_CLOCK_HZ, MSBFIRST, SPI_MODE0));
+    digitalWrite(NIRS_CS, LOW);
+    spi_.transfer(REG_SYSTEM_CONTROL);
+    spi_.transfer(SPI_WRITE_COMMAND);
+    spi_.transfer(SYSTEM_SHUTDOWN);
+    digitalWrite(NIRS_CS, HIGH);
+    spi_.endTransaction();
+}
+
 bool Max86141Runner::safetyOk(Print &out) {
     if (!safetyCheck_ || safetyCheck_(&out)) return true;
+    notifyFailure("power_safety", "runner_safety", "NIRS power safety check failed");
     lastStatus_ = "NIRS power safety check failed";
     lastSucceeded_ = false;
     probePassed_ = false;
@@ -282,6 +327,7 @@ bool Max86141Runner::diagnoseMiso(Print &out, const char *phase) {
 }
 
 bool Max86141Runner::fail(const char *reason, Print &out) {
+    notifyFailure("runner_failure", "runner_fail", reason);
     lastStatus_ = reason;
     lastSucceeded_ = false;
     probePassed_ = false;
@@ -303,7 +349,7 @@ bool Max86141Runner::check(MAX86141Status status, Print &out) {
 }
 
 bool Max86141Runner::beginTransport(Print &out) {
-    if (transportStarted_) return finishShutdown(out);
+    if (transportStarted_) return finishShutdown(out, ShutdownVerification::RequestOnly);
     digitalWrite(PPG_CS, HIGH);
     digitalWrite(ECG_CS, HIGH);
     digitalWrite(NIRS_CS, HIGH);
@@ -375,7 +421,7 @@ bool Max86141Runner::beginTransport(Print &out) {
     out.printf("SPI_CS_CONTROL ppg_gpio10=%d ecg_gpio15=%d\n",
                ppgCsAfterOutput, ecgCsAfterOutput);
     transportStarted_ = true;
-    const bool shutdownOk = finishShutdown(out);
+    const bool shutdownOk = finishShutdown(out, ShutdownVerification::RequestOnly);
     out.printf("SPI_CS_STAGE shutdown=%d\n", digitalRead(NIRS_CS));
     return shutdownOk;
 }
@@ -511,9 +557,18 @@ bool Max86141Runner::configureLed(uint8_t led, Print &out) {
 
 bool Max86141Runner::printHeader(Print &out) {
     static const char header[] = "elapsed_ms,led,wavelength_nm,tag,ppg,value\n";
-    if (out.availableForWrite() < static_cast<int>(sizeof(header) - 1) ||
-        out.write(reinterpret_cast<const uint8_t *>(header), sizeof(header) - 1) != sizeof(header) - 1)
+    const int available = out.availableForWrite();
+    if (available < static_cast<int>(sizeof(header) - 1)) {
+        notifyFailure("runner_output_capacity", "csv_header", "serial output backpressure",
+                      available, sizeof(header) - 1, 0);
         return fail("serial output backpressure", out);
+    }
+    const size_t written = out.write(reinterpret_cast<const uint8_t *>(header), sizeof(header) - 1);
+    if (written != sizeof(header) - 1) {
+        notifyFailure("runner_output_write", "csv_header", "serial output backpressure",
+                      available, sizeof(header) - 1, written);
+        return fail("serial output backpressure", out);
+    }
     return true;
 }
 
@@ -543,11 +598,26 @@ bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
         const int length = snprintf(row, sizeof(row), "%lu,%u,%u,0x%02X,%u,%lu\n",
             static_cast<unsigned long>(millis() - acquisitionStart_), activeLed_,
             wavelength(activeLed_), tag, channel, static_cast<unsigned long>(items_[i].value));
-        if (length <= 0 || length >= static_cast<int>(sizeof(row)) || out.availableForWrite() < length ||
-            out.write(reinterpret_cast<const uint8_t *>(row), length) != static_cast<size_t>(length)) {
+        if (length <= 0 || length >= static_cast<int>(sizeof(row))) {
+            notifyFailure("runner_output_format", "csv_row", "invalid CSV row length");
             stats.acquisitionError = true;
             return fail("serial output backpressure", out);
         }
+        const int available = out.availableForWrite();
+        if (available < length) {
+            notifyFailure("runner_output_capacity", "csv_row", "serial output backpressure",
+                          available, static_cast<size_t>(length), 0);
+            stats.acquisitionError = true;
+            return fail("serial output backpressure", out);
+        }
+        const size_t written = out.write(reinterpret_cast<const uint8_t *>(row), length);
+        if (written != static_cast<size_t>(length)) {
+            notifyFailure("runner_output_write", "csv_row", "serial output backpressure",
+                          available, static_cast<size_t>(length), written);
+            stats.acquisitionError = true;
+            return fail("serial output backpressure", out);
+        }
+        ++txAcceptedRows_;
     }
     return true;
 }
@@ -593,10 +663,12 @@ bool Max86141Runner::captureLed(uint8_t led, CaptureStats &stats, Print &out) {
 bool Max86141Runner::startStream(uint8_t led, uint16_t seconds, Print &out) {
     lastSucceeded_ = false;
     if (seconds < 1 || seconds > 60) return fail("stream duration must be 1..60 seconds", out);
+    resetDiagnosticCounters();
+    diagnosticLed_ = led;
+    streamDuration_ = static_cast<uint32_t>(seconds) * 1000;
     if (!configureLed(led, out)) return false;
     streamStats_ = CaptureStats{};
     streamStart_ = lastPoll_ = millis();
-    streamDuration_ = static_cast<uint32_t>(seconds) * 1000;
     streamSettling_ = true;
     streaming_ = true;
     lastStatus_ = "stream settling";
@@ -612,6 +684,7 @@ void Max86141Runner::pollStream(Print &out) {
         nextChannel_ = 1;
         streamSettling_ = false;
         acquisitionStart_ = lastPoll_ = now;
+        diagnosticAcquisitionStarted_ = true;
         lastStatus_ = "stream acquiring";
     }
     if (!streamSettling_ && now - acquisitionStart_ >= streamDuration_) {

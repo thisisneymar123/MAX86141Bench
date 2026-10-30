@@ -5,6 +5,8 @@
 
 class NirsPower {
  public:
+    using FailureObserver = void (*)(const char *message);
+    void setFailureObserver(FailureObserver observer) { failureObserver_ = observer; }
     static constexpr uint32_t I2C_HZ = 100000UL;
     static constexpr uint16_t I2C_TIMEOUT_MS = 50;
     static constexpr uint16_t RAIL_SETTLE_MS = 100;
@@ -37,6 +39,7 @@ class NirsPower {
     bool setRail(uint16_t mask, bool enabled, const char *name, Print *out);
     bool verifyRailPin(uint16_t mask, bool enabled, const char *name, Print *out);
     void printFailure(Print *out, const char *message) const;
+    void notifyFailure(const char *message) const;
 
     bool wireStarted_ = false;
     bool ready_ = false;
@@ -48,6 +51,7 @@ class NirsPower {
     bool digitalPinHigh_ = false;
     uint8_t address_ = 0;
     uint16_t latch_ = 0;
+    FailureObserver failureObserver_ = nullptr;
 };
 
 #endif

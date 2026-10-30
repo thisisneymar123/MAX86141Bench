@@ -12,7 +12,9 @@
 - Operate only on USB serial 80:45:6B:2C:1B:C8; never open ECG board 80:45:6B:2C:1B:80.
 - Preserve FAULT, safe OFF confirmation, CS guards, rail order, and existing LED limits.
 - No vendor-driver or temperature changes; no full erase, eFuse, or partition-layout change.
-- This copied project is not a Git repository; retain backups rather than creating a repository or worktree.
+- Initial constraint: the copied project had no Git repository. This was
+  superseded by the user's subsequent explicit GitHub versioning request;
+  a private repository and pre-fix baseline now exist. Backups remain local.
 
 ## Review Focus
 
@@ -27,16 +29,25 @@
 **Files:** include/max86141_runner.h, src/max86141_runner.cpp, tests/test_project_contract.py.
 **Interface:** finishShutdown(Print &, ShutdownVerification = VerifyReadback), private requestShutdown().
 
-- [ ] Add two regression contracts for bootstrap policy and verified defaults.
-- [ ] Run the new tests and observe their expected failures.
-- [ ] Implement the explicit policy and shared raw-write helper.
-- [ ] Run the contracts, full Python suite, native suite, and ESP32 build.
-- [ ] Review the complete source diff independently before flashing.
+- [x] Add two regression contracts for bootstrap policy and verified defaults.
+- [x] Run the new tests and observe their expected failures.
+- [x] Implement the explicit policy and shared raw-write helper.
+- [x] Run contracts20/20, fullPython26 (6 missing-PowerShell setup failures), native77/77, and ESP32 build.
+- [x] Review the complete source diff independently before flashing.
 
 ### Task 2: C8 Deployment And Hardware Verification
 
-- [ ] Confirm target, back up and inspect current flash layout/application.
-- [ ] Flash only the app region if the existing layout and binary identity match.
-- [ ] Re-enumerate C8; verify three probe/OFF cycles, stopping on failure.
-- [ ] If stable, perform a bounded low-current FIFO capture, then user-assisted optical stages.
-- [ ] Finish with stop/status OFF confirmation, close the port, and report unresolved items separately.
+- [x] Confirm target, back up and inspect current flash layout/application.
+- [x] Flash only the app region after layout/old identity match; verify full application readback.
+- [x] Re-enumerate C8; verify three probe/OFF cycles, stopping on failure.
+- [x] Perform bounded low-current FIFO captures for LED1/2/3,50samples/channel each.
+- [ ] Complete user-assisted D1/R/D2 optical stages; physical setup confirmation is pending.
+- [x] Finish current tests with stop/status OFF and close the port; report optical and temperature as unverified.
+
+### Task 3: User-Requested GitHub Versioning
+
+- [x] Preserve a pre-fix source baseline and create private MAX86141Bench.
+- [x] Add VERSION20261029-v1, CHANGELOG, release notes, handoff snapshot, and CI.
+- [x] Independently review publication claims and staged privacy boundaries.
+- [ ] Merge the reviewed PR after checks, create the immutable tag/prerelease,
+  and attach only the new compiled application, SHA256, and build manifest.

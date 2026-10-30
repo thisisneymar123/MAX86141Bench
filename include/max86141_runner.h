@@ -5,10 +5,14 @@
 #include <SPI.h>
 #include <MAX86141.h>
 #include "test_logic.h"
+#include "stream_diagnostics.h"
 
 class Max86141Runner {
  public:
     using SafetyCheck = bool (*)(Print *out);
+    using FailureObserver = void (*)(const char *kind, const char *site,
+                                    const char *detail, int available,
+                                    size_t requested, size_t written);
 
     static constexpr uint32_t SPI_CLOCK_HZ = 1000000UL;
     static constexpr uint32_t CAPTURE_MS = 2000;
@@ -28,6 +32,9 @@ class Max86141Runner {
     void endTransport();
     void invalidateProbe();
     void setSafetyCheck(SafetyCheck check) { safetyCheck_ = check; }
+    void setFailureObserver(FailureObserver observer) { failureObserver_ = observer; }
+    void resetDiagnosticCounters();
+    StreamDiagnosticSnapshot diagnosticSnapshot(uint32_t now) const;
     bool probe(Print &out);
     bool captureLed(uint8_t led, CaptureStats &stats, Print &out);
     bool startStream(uint8_t led, uint16_t seconds, Print &out);
@@ -35,6 +42,10 @@ class Max86141Runner {
     bool stop(Print &out);
     void abortOutput();
     bool streaming() const { return streaming_; }
+    bool streamDeadlineReached(uint32_t now) const {
+        return streaming_ && diagnosticAcquisitionStarted_ &&
+               now - acquisitionStart_ >= streamDuration_;
+    }
     bool transportStarted() const { return transportStarted_; }
     bool ready() const { return probePassed_; }
     bool digitalPassed() const { return identityPassed_; }
@@ -44,16 +55,22 @@ class Max86141Runner {
     static uint16_t wavelength(uint8_t led);
 
  private:
+    enum class ShutdownVerification { RequestOnly, VerifyReadback };
+
     bool safetyOk(Print &out);
     uint8_t diagnosticPartRead(uint32_t clockHz, uint8_t command);
     bool diagnosticBiasedRead(Print &out);
-    bool finishShutdown(Print &out);
+    bool finishShutdown(Print &out,
+                        ShutdownVerification verification = ShutdownVerification::VerifyReadback);
+    void requestShutdown();
     bool fail(const char *reason, Print &out);
     bool check(MAX86141Status status, Print &out);
     bool configureLed(uint8_t led, Print &out);
     bool readSamples(CaptureStats &stats, Print &out, bool emit);
     bool printHeader(Print &out);
     bool finishAcquisition(CaptureStats &stats, Print &out);
+    void notifyFailure(const char *kind, const char *site, const char *detail,
+                       int available = -1, size_t requested = 0, size_t written = 0);
     SPIClass spi_;
     MAX86141 device_;
     MAX86141FifoItem items_[128];
@@ -73,5 +90,9 @@ class Max86141Runner {
     uint32_t lastPoll_ = 0;
     bool streamSettling_ = false;
     SafetyCheck safetyCheck_ = nullptr;
+    FailureObserver failureObserver_ = nullptr;
+    uint32_t txAcceptedRows_ = 0;
+    uint8_t diagnosticLed_ = 0;
+    bool diagnosticAcquisitionStarted_ = false;
 };
 #endif

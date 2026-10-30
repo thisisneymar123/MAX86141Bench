@@ -137,6 +137,55 @@ class FirmwareSafetyContract(unittest.TestCase):
         self.assertNotIn("pinMode(SENSOR_MISO, OUTPUT)", runner)
         self.assertNotIn("digitalWrite(SENSOR_MISO", runner)
 
+    def test_pre_power_shutdown_is_request_only_after_prior_identification(self):
+        header = self.source("include/max86141_runner.h")
+        runner = self.source("src/max86141_runner.cpp")
+        self.assertIn("enum class ShutdownVerification", header)
+        self.assertIn("RequestOnly", header)
+        begin = runner.split("bool Max86141Runner::beginTransport", 1)[1].split(
+            "void Max86141Runner::endTransport", 1)[0]
+        request = "finishShutdown(out, ShutdownVerification::RequestOnly)"
+        self.assertEqual(begin.count(request), 2)
+        self.assertEqual(runner.count(request), 2)
+        shutdown = runner.split("bool Max86141Runner::finishShutdown", 1)[1].split(
+            "void Max86141Runner::requestShutdown", 1)[0]
+        guard = "if (verification == ShutdownVerification::RequestOnly)"
+        verified_call = "MAX86141Status status = device_.setShutdown(true)"
+        self.assertLess(shutdown.index(guard), shutdown.index(verified_call))
+        raw_branch = shutdown.split(guard, 1)[1].split(verified_call, 1)[0]
+        self.assertIn("requestShutdown()", raw_branch)
+        self.assertIn("return true", raw_branch)
+        self.assertIn("unverified", raw_branch)
+        self.assertNotIn("device_.", raw_branch)
+
+    def test_powered_shutdown_keeps_readback_verification_as_default(self):
+        header = self.source("include/max86141_runner.h")
+        runner = self.source("src/max86141_runner.cpp")
+        self.assertRegex(header, r"ShutdownVerification\s+verification\s*=\s*"
+                                r"ShutdownVerification::VerifyReadback")
+        shutdown = runner.split("bool Max86141Runner::finishShutdown", 1)[1].split(
+            "void Max86141Runner::requestShutdown", 1)[0]
+        self.assertIn("device_.setShutdown(true)", shutdown)
+        self.assertIn("device_.readRegister(REG_SYSTEM_CONTROL, actual)", shutdown)
+        self.assertIn("!(actual & SYSTEM_SHUTDOWN)", shutdown)
+        self.assertIn("FAIL shutdown readback", shutdown)
+        raw = runner.split("void Max86141Runner::requestShutdown", 1)[1].split(
+            "bool Max86141Runner::safetyOk", 1)[0]
+        for token in ("digitalWrite(NIRS_CS, LOW)", "digitalWrite(NIRS_CS, HIGH)",
+                      "spi_.transfer(REG_SYSTEM_CONTROL)",
+                      "spi_.transfer(SPI_WRITE_COMMAND)",
+                      "spi_.transfer(SYSTEM_SHUTDOWN)"):
+            self.assertIn(token, raw)
+        self.assertNotIn("device_.", raw)
+        self.assertNotIn("readRegister", raw)
+        probe = runner.split("bool Max86141Runner::probe", 1)[1].split(
+            "bool Max86141Runner::configureLed", 1)[0]
+        self.assertIn("finishShutdown(out)", probe)
+        self.assertNotIn("ShutdownVerification::RequestOnly", probe)
+        stop = runner.split("bool Max86141Runner::stop", 1)[1]
+        self.assertIn("finishShutdown(out)", stop)
+        self.assertNotIn("ShutdownVerification::RequestOnly", stop)
+
     def test_miso_bias_diagnostic_is_input_only_and_restores_before_output(self):
         runner = self.source("src/max86141_runner.cpp")
         main = self.source("src/main.cpp")
@@ -384,7 +433,9 @@ class FirmwareSafetyContract(unittest.TestCase):
         writer = main.split("size_t write(const uint8_t *buffer, size_t size)", 1)[1].split("size_t printf", 1)[0]
         self.assertIn("if (failed_) return 0", writer)
         self.assertLess(writer.index("target_.availableForWrite()"), writer.index("target_.write(buffer, size)"))
-        self.assertIn("target_.availableForWrite() < static_cast<int>(size)", writer)
+        self.assertEqual(writer.count("target_.availableForWrite()"), 1)
+        self.assertIn("const int available = target_.availableForWrite()", writer)
+        self.assertIn("available < static_cast<int>(size)", writer)
         self.assertIn("written != size", writer)
         reject = main.split("size_t reject()", 1)[1].split("Print &target_", 1)[0]
         self.assertNotIn("outputFailure()", reject)
@@ -397,7 +448,8 @@ class FirmwareSafetyContract(unittest.TestCase):
         self.assertIn("streamStats_.acquisitionError = true", silent)
         help_body = main.split("void help()", 1)[1].split("void summary()", 1)[0]
         self.assertIn("console.println(", help_body)
-        status_body = main.split("case CommandType::STATUS:", 1)[1].split("case CommandType::STOP:", 1)[0]
+        command_body = main.split("void executeCommand()", 1)[1]
+        status_body = command_body.split("case CommandType::STATUS:", 1)[1].split("case CommandType::STOP:", 1)[0]
         self.assertIn("console.printf(", status_body)
         self.assertIn("summary()", status_body)
         probe = main.split("bool probeWithPower()", 1)[1].split("void help()", 1)[0]
