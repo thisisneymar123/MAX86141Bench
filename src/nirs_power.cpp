@@ -12,7 +12,12 @@ constexpr uint8_t REG_CONFIG = 0x06;
 constexpr uint16_t NIRS_ENABLE_MASK = NIRS_5V_EN_MASK | NIRS_3V3D_EN_MASK;
 }
 
+void NirsPower::notifyFailure(const char *message) const {
+    if (failureObserver_) failureObserver_(message);
+}
+
 void NirsPower::printFailure(Print *out, const char *message) const {
+    notifyFailure(message);
     if (out) {
         out->print("FAIL ");
         out->println(message);
@@ -58,6 +63,7 @@ bool NirsPower::scan(Print *out) {
             if (out) out->printf("TCA9555 address-range candidate ACK=0x%02X\n", address);
         } else if (result != 2 && result != 3) {
             busError = true;
+            notifyFailure("I2C scan transaction failed");
             if (out) out->printf("FAIL I2C scan error address=0x%02X code=%u\n", address, result);
         }
     }
@@ -66,10 +72,12 @@ bool NirsPower::scan(Print *out) {
     }
     const TcaAddressSelection selection = selectTca9555Address(acknowledgements);
     if (!selection.unique()) {
+        notifyFailure("TCA9555 scan requires one candidate");
         if (out) out->printf("FAIL TCA9555 scan requires one candidate; found=%u\n", selection.count);
         return false;
     }
     if (!selection.usable()) {
+        notifyFailure("TCA9555 address does not match netlist straps");
         if (out) out->printf("FAIL unique I2C candidate=0x%02X but netlist straps require 0x%02X\n",
                              selection.address, TCA9555_EXPECTED_ADDRESS);
         return false;
@@ -181,11 +189,13 @@ bool NirsPower::begin(Print *out) {
 bool NirsPower::verifyRailPin(uint16_t mask, bool enabled, const char *name, Print *out) {
     uint16_t inputs = 0;
     if (!readPair(REG_INPUT, inputs)) {
+        notifyFailure("NIRS rail input readback failed");
         if (out) out->printf("FAIL %s input readback failed\n", name);
         return false;
     }
     const bool actual = (inputs & mask) != 0;
     if (actual != enabled) {
+        notifyFailure("NIRS rail input value mismatch");
         if (out) out->printf("FAIL %s pin expected=%u actual=%u\n", name, enabled, actual);
         return false;
     }
@@ -195,20 +205,24 @@ bool NirsPower::verifyRailPin(uint16_t mask, bool enabled, const char *name, Pri
 bool NirsPower::setRail(uint16_t mask, bool enabled, const char *name, Print *out) {
     uint16_t current = 0, direction = 0;
     if (!readPair(REG_OUTPUT, current) || !readPair(REG_CONFIG, direction)) {
+        notifyFailure("NIRS TCA9555 pre-write read failed");
         if (out) out->printf("FAIL %s TCA9555 pre-write read\n", name);
         return false;
     }
     if ((direction & mask) != 0) {
+        notifyFailure("NIRS rail pin is not configured output");
         if (out) out->printf("FAIL %s TCA9555 pin is not configured output\n", name);
         return false;
     }
     const uint16_t desired = nirsSetRail(current, mask, enabled);
     if (!writePair(REG_OUTPUT, desired)) {
+        notifyFailure("NIRS rail output write failed");
         if (out) out->printf("FAIL %s output write\n", name);
         return false;
     }
     uint16_t verify = 0;
     if (!readPair(REG_OUTPUT, verify) || verify != desired) {
+        notifyFailure("NIRS rail latch readback failed");
         if (out) out->printf("FAIL %s output latch readback\n", name);
         return false;
     }

@@ -433,7 +433,9 @@ class FirmwareSafetyContract(unittest.TestCase):
         writer = main.split("size_t write(const uint8_t *buffer, size_t size)", 1)[1].split("size_t printf", 1)[0]
         self.assertIn("if (failed_) return 0", writer)
         self.assertLess(writer.index("target_.availableForWrite()"), writer.index("target_.write(buffer, size)"))
-        self.assertIn("target_.availableForWrite() < static_cast<int>(size)", writer)
+        self.assertEqual(writer.count("target_.availableForWrite()"), 1)
+        self.assertIn("const int available = target_.availableForWrite()", writer)
+        self.assertIn("available < static_cast<int>(size)", writer)
         self.assertIn("written != size", writer)
         reject = main.split("size_t reject()", 1)[1].split("Print &target_", 1)[0]
         self.assertNotIn("outputFailure()", reject)
@@ -446,7 +448,8 @@ class FirmwareSafetyContract(unittest.TestCase):
         self.assertIn("streamStats_.acquisitionError = true", silent)
         help_body = main.split("void help()", 1)[1].split("void summary()", 1)[0]
         self.assertIn("console.println(", help_body)
-        status_body = main.split("case CommandType::STATUS:", 1)[1].split("case CommandType::STOP:", 1)[0]
+        command_body = main.split("void executeCommand()", 1)[1]
+        status_body = command_body.split("case CommandType::STATUS:", 1)[1].split("case CommandType::STOP:", 1)[0]
         self.assertIn("console.printf(", status_body)
         self.assertIn("summary()", status_body)
         probe = main.split("bool probeWithPower()", 1)[1].split("void help()", 1)[0]

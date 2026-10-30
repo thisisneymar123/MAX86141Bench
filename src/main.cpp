@@ -7,9 +7,12 @@
 #include "nirs_power.h"
 #include "rail_measurement.h"
 #include "measurement_usb_guard.h"
+#include "stream_usb_guard.h"
 
 namespace {
 void outputFailure();
+void recordStreamFailure(const char *kind, const char *site, const char *detail,
+                         int available = -1, size_t requested = 0, size_t written = 0);
 
 class CheckedSerialOutput : public Print {
  public:
@@ -17,8 +20,10 @@ class CheckedSerialOutput : public Print {
     size_t write(uint8_t value) override { return write(&value, 1); }
     size_t write(const uint8_t *buffer, size_t size) override {
         if (failed_) return 0;
-        if (target_.availableForWrite() < static_cast<int>(size)) {
+        const int available = target_.availableForWrite();
+        if (available < static_cast<int>(size)) {
             failureKind_ = "capacity";
+            failureAvailable_ = available;
             failureRequested_ = size;
             failureWritten_ = 0;
             return reject();
@@ -26,6 +31,7 @@ class CheckedSerialOutput : public Print {
         const size_t written = target_.write(buffer, size);
         if (written != size) {
             failureKind_ = "short_write";
+            failureAvailable_ = available;
             failureRequested_ = size;
             failureWritten_ = written;
             return reject();
@@ -41,6 +47,7 @@ class CheckedSerialOutput : public Print {
         va_end(arguments);
         if (length < 0 || length >= static_cast<int>(sizeof(buffer))) {
             failureKind_ = "format";
+            failureAvailable_ = -1;
             failureRequested_ = length > 0 ? static_cast<size_t>(length) : 0;
             failureWritten_ = 0;
             return reject();
@@ -52,10 +59,12 @@ class CheckedSerialOutput : public Print {
     const char *failureKind() const { return failureKind_; }
     size_t failureRequested() const { return failureRequested_; }
     size_t failureWritten() const { return failureWritten_; }
+    int failureAvailable() const { return failureAvailable_; }
     void resume() {
         failed_ = false;
         failureKind_ = "none";
         failureRequested_ = failureWritten_ = 0;
+        failureAvailable_ = -1;
     }
 
  private:
@@ -63,6 +72,8 @@ class CheckedSerialOutput : public Print {
         // Cleanup is deliberately deferred until the active sensor/I2C call
         // returns, so power cannot disappear halfway through that call.
         failed_ = true;
+        recordStreamFailure("checked_output", "checked_serial", failureKind_,
+                            failureAvailable_, failureRequested_, failureWritten_);
         return 0;
     }
     Print &target_;
@@ -70,6 +81,7 @@ class CheckedSerialOutput : public Print {
     const char *failureKind_ = "none";
     size_t failureRequested_ = 0;
     size_t failureWritten_ = 0;
+    int failureAvailable_ = -1;
 };
 
 constexpr uint32_t PROMPT_TIMEOUT_MS = 30000UL;
@@ -77,7 +89,14 @@ Max86141Runner runner;
 NirsPower nirsPower;
 RailMeasurementWindow railMeasurement;
 MeasurementUsbGuard measurementUsb;
+StreamUsbGuard streamUsb;
+bool usbOutputDeferred = false;
 CheckedSerialOutput console(Serial);
+StreamDiagnosticLatch streamDiagnostics;
+const char *diagnosticCommand = "boot";
+bool observedUsb = false;
+bool observedPreviousUsb = false;
+uint32_t observedUsbMs = 0;
 char commandBuffer[64];
 size_t commandLength = 0;
 bool discardLine = false;
@@ -100,6 +119,86 @@ const char *measurementOutputFailure = "none";
 size_t measurementWriteRequested = 0;
 size_t measurementWriteCompleted = 0;
 
+StreamDiagnosticSnapshot streamSnapshot() {
+    StreamDiagnosticSnapshot event = runner.diagnosticSnapshot(millis());
+    event.command = diagnosticCommand;
+    event.usbObserved = observedUsb;
+    event.previousUsb = observedPreviousUsb;
+    event.observedUsbMs = observedUsbMs;
+    event.usbShortLosses = streamUsb.shortLossCount();
+    event.usbLongestLossMs = streamUsb.longestLossMs();
+    event.usbPending = streamUsb.pending();
+    event.outputFailed = console.failed();
+    event.digitalOn = nirsPower.digitalEnabled();
+    event.ledOn = nirsPower.ledEnabled();
+    event.faultLatched = nirsPower.faultLatched();
+    return event;
+}
+
+void recordStreamFailure(const char *kind, const char *site, const char *detail,
+                         int available, size_t requested, size_t written) {
+    StreamDiagnosticSnapshot event = streamSnapshot();
+    event.kind = kind;
+    event.site = site;
+    event.detail = detail;
+    event.available = available;
+    event.requested = requested;
+    event.written = written;
+    streamDiagnostics.recordFailure(event);
+}
+
+void recordStreamTerminal(const char *kind, const char *site, const char *detail) {
+    StreamDiagnosticSnapshot event = streamSnapshot();
+    event.kind = kind;
+    event.site = site;
+    event.detail = detail;
+    streamDiagnostics.recordTerminal(event);
+}
+
+void recordPowerDiagnosticFailure(const char *message) {
+    StreamDiagnosticSnapshot event = streamSnapshot();
+    event.kind = "power_failure";
+    event.site = "nirs_power";
+    event.detail = message;
+    streamDiagnostics.recordFailureAndTerminal(event);
+}
+
+void printStreamDiagnostics() {
+    const StreamDiagnosticSnapshot event = streamDiagnostics.hasFailure() ? streamDiagnostics.firstFailure() :
+        streamDiagnostics.hasTerminal() ? streamDiagnostics.terminal() : streamSnapshot();
+    console.printf("DIAGv1 run=%lu failure=%s terminal=%s\n",
+        static_cast<unsigned long>(streamDiagnostics.runId()),
+        streamDiagnostics.hasFailure() ? streamDiagnostics.firstFailure().kind : "none",
+        streamDiagnostics.hasTerminal() ? streamDiagnostics.terminal().kind : "none");
+    delay(2);
+    console.printf("DIAG source kind=%s site=%s cmd=%s at_ms=%lu\n", event.kind, event.site,
+        event.command, static_cast<unsigned long>(event.atMs));
+    delay(2);
+    console.printf("DIAG detail=%s\n", event.detail);
+    delay(2);
+    console.printf("DIAG tx available=%d requested=%lu written=%lu output_failed=%u\n", event.available,
+        static_cast<unsigned long>(event.requested), static_cast<unsigned long>(event.written), event.outputFailed);
+    delay(2);
+    console.printf("DIAG capture led=%u duration_ms=%lu elapsed_ms=%lu count1=%lu count2=%lu tx_accepted=%lu\n",
+        event.led, static_cast<unsigned long>(event.durationMs), static_cast<unsigned long>(event.elapsedMs),
+        static_cast<unsigned long>(event.count1), static_cast<unsigned long>(event.count2),
+        static_cast<unsigned long>(event.txAcceptedRows));
+    delay(2);
+    console.printf("DIAG flow ready=%u transport=%u streaming=%u settling=%u usb=%u previous_usb=%u usb_at_ms=%lu\n",
+        event.ready, event.transport, event.streaming, event.settling, event.usbObserved, event.previousUsb,
+        static_cast<unsigned long>(event.observedUsbMs));
+    delay(2);
+    console.printf("DIAG safety digital=%u led=%u fault=%u overflow=%lu invalid=%lu acquisition_error=%u\n",
+        event.digitalOn, event.ledOn, event.faultLatched, static_cast<unsigned long>(event.overflow),
+        static_cast<unsigned long>(event.invalidTags), event.acquisitionError);
+    delay(2);
+    console.printf("DIAG usb confirm_ms=%lu short_losses=%lu longest_ms=%lu pending=%u\n",
+        static_cast<unsigned long>(StreamUsbGuard::CONFIRM_MS),
+        static_cast<unsigned long>(event.usbShortLosses),
+        static_cast<unsigned long>(event.usbLongestLossMs), event.usbPending);
+    delay(2);
+}
+
 void recordMeasurementEnd(RailMeasurementEnd reason) {
     if (!railMeasurement.active()) return;
     if (reason == RailMeasurementEnd::OUTPUT_BACKPRESSURE) {
@@ -113,6 +212,10 @@ void recordMeasurementEnd(RailMeasurementEnd reason) {
 
 void outputFailure() {
     if (shuttingDown || outputFailureHandled) return;
+    recordStreamFailure(console.failed() ? "checked_output_cleanup" : "usb_cleanup",
+        "outputFailure", console.failed() ? console.failureKind() : "USB/output cleanup",
+        console.failureAvailable(), console.failureRequested(), console.failureWritten());
+    recordStreamTerminal("silent_cleanup", "outputFailure", "ordered power off requested");
     outputFailureHandled = true;
     shuttingDown = true;
     testActive = false;
@@ -129,10 +232,12 @@ void outputFailure() {
 
 bool powerSafetyCheck(Print *out) {
     if (!nirsPower.powered()) {
+        recordStreamFailure("power_not_enabled", "powerSafetyCheck", "NIRS power rails are not enabled");
         if (out) out->println("FAIL NIRS power rails are not enabled");
         return false;
     }
     if (!nirsPower.checkFault(out)) {
+        recordStreamFailure("power_fault", "powerSafetyCheck", "NIRS_FAULT asserted or unreadable");
         if (out) out->println("FAIL NIRS_FAULT asserted or unreadable; shutting down");
         return false;
     }
@@ -156,6 +261,8 @@ bool powerOff(Print *out, RailMeasurementEnd reason = RailMeasurementEnd::COMMAN
     runner.endTransport();
     const bool digitalOff = nirsPower.disableDigital(out);
     runner.invalidateProbe();
+    if (!ledOff || !digitalOff)
+        recordStreamFailure("off_unconfirmed", "powerOff", "rail OFF verification failed");
     if (out && (!ledOff || !digitalOff))
         out->println("FAIL POWER OFF UNCONFIRMED; disconnect power");
     shuttingDown = false;
@@ -254,6 +361,7 @@ void help() {
 }
 
 void summary() {
+    if (usbOutputDeferred) return;
     delay(2);
     console.printf("SUMMARY digital=%s reset_configuration=%s FIFO=%s\n", runner.digitalPassed() ? "PASS" : "FAIL/NOT_VERIFIED",
                   runner.resetConfigurationPassed() ? "PASS" : "FAIL/NOT_VERIFIED",
@@ -266,10 +374,13 @@ void summary() {
 }
 
 void cancel(const char *reason, RailMeasurementEnd end = RailMeasurementEnd::COMMAND_ABORT) {
+    recordStreamTerminal("cancel", "cancel", reason);
     testActive = false;
-    console.print("CANCEL ");
-    console.println(reason);
-    powerOff(&console, end);
+    if (!usbOutputDeferred) {
+        console.print("CANCEL ");
+        console.println(reason);
+    }
+    powerOff(usbOutputDeferred ? nullptr : &console, end);
 }
 
 bool reportRailMeasurement() {
@@ -450,12 +561,33 @@ void nextStage() {
     powerOff(&console);
 }
 
+const char *diagnosticCommandName(CommandType command) {
+    switch (command) {
+        case CommandType::PROBE: return "probe";
+        case CommandType::STREAM: return "stream";
+        case CommandType::STATUS: return "status";
+        case CommandType::STOP: return "stop";
+        case CommandType::TEST: return "test";
+        case CommandType::NEXT: return "next";
+        case CommandType::CABLE: return "cable";
+        case CommandType::RAILS: return "rails";
+        case CommandType::IDCHECK: return "idcheck";
+        case CommandType::HELP: return "help";
+        default: return "invalid";
+    }
+}
+
 void executeCommand() {
     console.resume();
     outputFailureHandled = false;
     const ParsedCommand command = parseCommand(commandBuffer);
+    diagnosticCommand = diagnosticCommandName(command.type);
     if (command.error != ParseError::NONE) {
         cancel("malformed command");
+        return;
+    }
+    if (!streamUsb.commandAllowed(command.type)) {
+        cancel("USB loss latched; issue a new probe before powered commands");
         return;
     }
     const bool busy = testActive || runner.streaming() || railMeasurement.active();
@@ -479,10 +611,21 @@ void executeCommand() {
                           runner.streaming() ? "stream" : "idle", testLed, testStage);
             delay(2);
             nirsPower.printStatus(console);
+            printStreamDiagnostics();
             summary();
             break;
-        case CommandType::STOP: cancel("stop command", RailMeasurementEnd::STOP_REQUESTED); break;
-        case CommandType::PROBE: probeWithPower(); break;
+        case CommandType::STOP:
+            diagnosticCommand = "stop";
+            cancel("stop command", RailMeasurementEnd::STOP_REQUESTED);
+            break;
+        case CommandType::PROBE:
+            diagnosticCommand = "probe";
+            streamUsb.reset(observedUsb);
+            usbOutputDeferred = false;
+            streamDiagnostics.beginRun();
+            runner.resetDiagnosticCounters();
+            probeWithPower();
+            break;
         case CommandType::CABLE: runCableTest(); break;
         case CommandType::RAILS: startRailMeasurement(command.seconds); break;
         case CommandType::IDCHECK: runReadOnlyIdCheck(); break;
@@ -501,6 +644,7 @@ void executeCommand() {
             break;
         case CommandType::NEXT: nextStage(); break;
         case CommandType::STREAM:
+            diagnosticCommand = "stream";
             if (!runner.ready() || !powerSafetyCheck(&console) ||
                 !runner.startStream(command.led, command.seconds, console))
                 cancel("stream start failed");
@@ -539,15 +683,23 @@ void serviceSerial() {
 void pollStreamAndPower() {
     const bool wasStreaming = runner.streaming();
     runner.pollStream(console);
-    if (wasStreaming && !runner.streaming()) powerOff(&console);
+    if (wasStreaming && !runner.streaming()) {
+        if (!runner.lastSucceeded())
+            recordStreamFailure("runner_stopped", "pollStream", runner.lastStatus());
+        recordStreamTerminal(runner.lastSucceeded() ? "stream_complete" : "stream_failed",
+                             "pollStream", runner.lastStatus());
+        powerOff(&console);
+    }
 }
 
 void pollIdlePowerFault() {
     if (!nirsPower.powered() || millis() - lastFaultPoll < Max86141Runner::POLL_MS) return;
     lastFaultPoll = millis();
-    if (!nirsPower.checkFault(&console)) {
-        console.println("FAIL NIRS_FAULT asserted or unreadable; shutting down");
-        powerOff(&console, RailMeasurementEnd::POWER_FAULT);
+    Print *out = usbOutputDeferred ? nullptr : &console;
+    if (!nirsPower.checkFault(out)) {
+        recordStreamFailure("power_fault", "idle_fault_poll", "NIRS_FAULT asserted or unreadable");
+        if (out) out->println("FAIL NIRS_FAULT asserted or unreadable; shutting down");
+        powerOff(out, RailMeasurementEnd::POWER_FAULT);
     }
 }
 
@@ -569,6 +721,8 @@ void setup() {
     // underflow if another writer unexpectedly races the capacity check.
     Serial.setTxTimeoutMs(1);
     runner.setSafetyCheck(powerSafetyCheck);
+    runner.setFailureObserver(recordStreamFailure);
+    nirsPower.setFailureObserver(recordPowerDiagnosticFailure);
     // Force both TPS2553 enable outputs low before waiting for a USB host. No
     // SPI traffic is allowed until the 3V3D rail has been deliberately enabled.
     runner.endTransport();
@@ -576,6 +730,9 @@ void setup() {
     const uint32_t start = millis();
     while (!Serial && millis() - start < 1500) delay(1);
     hostWasConnected = static_cast<bool>(Serial);
+    streamUsb.reset(hostWasConnected);
+    observedUsb = hostWasConnected;
+    observedUsbMs = millis();
     console.println("SAFETY: confirm cable and rails before test: VDD_ANA/VDD_DIG 1.7-2.0 V; VLED 3.1-5.5 V.");
     console.println("No LED auto-start. NIRS_DRDY GPIO18 is diagnostic only. Confirm 660/770/850 nm routing physically.");
     help();
@@ -585,11 +742,18 @@ void setup() {
 
 void loop() {
     const bool connected = static_cast<bool>(Serial);
+    observedUsb = connected;
+    observedPreviousUsb = hostWasConnected;
+    observedUsbMs = millis();
     const bool meterOnly = railMeasurement.active() && !runner.transportStarted() &&
                            !runner.streaming() && !testActive;
+    const bool previouslyFailed = streamUsb.failed();
+    const bool normalUsbHealthy = meterOnly || streamUsb.observe(connected, observedUsbMs);
+    usbOutputDeferred = !meterOnly && (!connected || streamUsb.pending());
     const bool disconnected = meterOnly ? !measurementUsb.observe(connected, millis()) :
-                                         hostWasConnected && !connected;
+                                         !normalUsbHealthy && !previouslyFailed;
     if (disconnected) {
+        recordStreamFailure("usb_disconnect_confirmed", "loop", "USB loss confirmation deadline reached");
         outputFailure();
         commandLength = 0;
         discardLine = previousWasCR = false;
@@ -597,16 +761,24 @@ void loop() {
     hostWasConnected = connected;
     pollRailMeasurement();
     if (testActive && millis() - promptStart >= PROMPT_TIMEOUT_MS) {
+        recordStreamFailure("prompt_timeout", "loop", "30 second prompt timeout");
         cancel("30 second prompt timeout");
         summary();
     }
-    pollStreamAndPower();
+    if (!meterOnly && streamUsb.mustStopAtDeadline(runner.streamDeadlineReached(millis()))) {
+        recordStreamFailure("usb_pending_capture_deadline", "loop", "USB unresolved at original capture deadline");
+        recordStreamTerminal("capture_incomplete", "loop", "original capture deadline reached");
+        powerOff(nullptr);
+    }
+    if (meterOnly || streamUsb.ioReady()) pollStreamAndPower();
     if (console.failed()) {
         outputFailure();
     }
-    if (connected) serviceSerial();
+    if (!disconnected && (meterOnly || streamUsb.commandsReady())) {
+        if (connected) serviceSerial();
+    }
     pollRailMeasurement();
-    pollStreamAndPower();
+    if (meterOnly || streamUsb.ioReady()) pollStreamAndPower();
     pollIdlePowerFault();
     if (console.failed()) outputFailure();
     delay(1);
