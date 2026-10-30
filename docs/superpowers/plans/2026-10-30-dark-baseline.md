@@ -50,4 +50,8 @@ Interface: startDarkStream(uint16_t seconds, Print &out), shared async stream.
 - [x] Fresh healthy probe, dark2s capture and OFF/serial closure; validate data.
 - [x] Only if healthy, fresh probe and dark60s with OFF/closure and raw audit.
 - [x] Summarize raw/corrected means, SD, range, zero/full and time drift.
-- [ ] Update HIL/version docs and submit source/tests/docs PR; exclude raw/NVS.
+- [x] Update HIL/version docs and submit source/tests/docs PR; exclude raw/NVS.
+
+Submitted as PR2 after independent firmware/host review and live raw-data audits.
+CI, merge and any release publication remain separate GitHub state; this
+checkbox confirms submission, not a published Release or whole-board qualification.
