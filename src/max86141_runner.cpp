@@ -77,6 +77,7 @@ uint16_t Max86141Runner::wavelength(uint8_t led) {
 
 bool Max86141Runner::finishShutdown(Print &out, ShutdownVerification verification) {
     streaming_ = false;
+    wearSyncPending_ = false;
     activeLed_ = 0;
     if (!transportStarted_) return true;
     if (verification == ShutdownVerification::RequestOnly) {
@@ -525,8 +526,9 @@ bool Max86141Runner::configureLed(uint8_t led, Print &out) {
     if (!safetyOk(out)) return false;
     if (!finishShutdown(out)) return false;
     if (!probePassed_) return fail("successful probe required", out);
-    if (led > 3) return fail("invalid physical LED", out);
+    if (led > 4) return fail("invalid acquisition mode", out);
     const bool dark = led == 0;
+    const bool wear = led == 4;
     Configuration config;
     config.singlePpg = false;
     config.lowPower = true;
@@ -548,8 +550,15 @@ bool Max86141Runner::configureLed(uint8_t led, Print &out) {
         config.ledRange[i] = LedRange::Milliamp31;
     }
     // Keep one exposure for dual-PD FIFO timing even when every emitter is off.
-    config.sequence[0] = dark ? LedSequence::Led1 : static_cast<LedSequence>(led);
-    if (!dark) config.ledCurrent[led - 1] = LED_PA;
+    if (wear) {
+        for (uint8_t i = 0; i < 3; ++i) {
+            config.sequence[i] = static_cast<LedSequence>(i + 1);
+            config.ledCurrent[i] = LED_PA;
+        }
+    } else {
+        config.sequence[0] = dark ? LedSequence::Led1 : static_cast<LedSequence>(led);
+        if (!dark) config.ledCurrent[led - 1] = LED_PA;
+    }
     if (!check(device_.configure(config, true), out)) {
         resetConfigurationPassed_ = false;
         return false;
@@ -557,6 +566,7 @@ bool Max86141Runner::configureLed(uint8_t led, Print &out) {
     if (!check(device_.flushFifo(), out)) return false;
     activeLed_ = led;
     nextChannel_ = 1;
+    nextWearWord_ = wear ? 6 : 0;
     return true;
 }
 
@@ -591,18 +601,61 @@ bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
     }
     for (uint16_t i = 0; i < result.read; ++i) {
         const uint8_t tag = static_cast<uint8_t>(items_[i].tag);
-        const uint8_t channel = tag == expectedTag(1) ? 1 : tag == expectedTag(2) ? 2 : 0;
+        const bool wear = activeLed_ == 4;
+        // Rev5 Tables3/5: two simultaneous PPG results per sequential exposure.
+        static const uint8_t wearTags[] = {0x01, 0x07, 0x02, 0x08, 0x03, 0x09};
+        uint8_t wearIndex = 6;
+        if (wear) {
+            for (uint8_t index = 0; index < 6; ++index)
+                if (tag == wearTags[index]) wearIndex = index;
+            if (wearIndex == 6) {
+                ++stats.invalidTagCount;
+                return fail("unexpected wear FIFO tag", out);
+            }
+            if (emit && wearSyncPending_) {
+                if (wearSyncExpected_ < 6 && wearIndex != wearSyncExpected_) {
+                    ++stats.invalidTagCount;
+                    return fail("unexpected wear synchronization order", out);
+                }
+                if (wearIndex != 0) {
+                    if (++wearSyncDiscarded_ > 5) {
+                        ++stats.invalidTagCount;
+                        return fail("wear synchronization exceeded one frame", out);
+                    }
+                    wearSyncExpected_ = (wearIndex + 1) % 6;
+                    continue;
+                }
+                wearSyncPending_ = false;
+                nextWearWord_ = 0;
+                nextChannel_ = 1;
+                acquisitionStart_ = millis();
+                diagnosticAcquisitionStarted_ = true;
+                lastStatus_ = "stream acquiring";
+                out.printf("WEAR_SYNC discarded=%u\n", wearSyncDiscarded_);
+                delay(2);
+                if (!printHeader(out)) { stats.acquisitionError = true; return false; }
+            } else if (!emit && nextWearWord_ == 6) {
+                // Settling may begin mid-frame; validate cyclic order from its first word.
+                nextWearWord_ = wearIndex;
+                nextChannel_ = wearIndex % 2 + 1;
+            }
+        }
+        const uint8_t rowLed = wear ? nextWearWord_ / 2 + 1 : activeLed_;
+        const uint8_t channel = wear ? (tag == wearTags[nextWearWord_] ? nextWearWord_ % 2 + 1 : 0) :
+            tag == expectedTag(1) ? 1 : tag == expectedTag(2) ? 2 : 0;
         if (!channel || channel != nextChannel_) {
             ++stats.invalidTagCount;
             return fail("unexpected FIFO tag/order", out);
         }
         nextChannel_ = channel == 1 ? 2 : 1;
+        if (wear) nextWearWord_ = (nextWearWord_ + 1) % 6;
         if (!emit) continue;
         (channel == 1 ? stats.ppg1 : stats.ppg2).add(items_[i].value);
         char row[80];
         const int length = snprintf(row, sizeof(row), "%lu,%u,%u,0x%02X,%u,%lu\n",
-            static_cast<unsigned long>(millis() - acquisitionStart_), activeLed_,
-            wavelength(activeLed_), tag, channel, static_cast<unsigned long>(items_[i].value));
+            static_cast<unsigned long>(millis() - acquisitionStart_), rowLed,
+            wear ? wavelength(rowLed) : wavelength(activeLed_), tag, channel,
+            static_cast<unsigned long>(items_[i].value));
         if (length <= 0 || length >= static_cast<int>(sizeof(row))) {
             notifyFailure("runner_output_format", "csv_row", "invalid CSV row length");
             stats.acquisitionError = true;
@@ -629,6 +682,7 @@ bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
 
 bool Max86141Runner::finishAcquisition(CaptureStats &stats, Print &out) {
     if (nextChannel_ != 1) ++stats.invalidTagCount;
+    if (activeLed_ == 4 && nextWearWord_ != 0) ++stats.invalidTagCount;
     const CaptureAssessment assessment = assessCapture(stats);
     const bool shutdownOk = finishShutdown(out);
     if (!shutdownOk) return false;
@@ -666,6 +720,11 @@ bool Max86141Runner::captureLed(uint8_t led, CaptureStats &stats, Print &out) {
 }
 
 bool Max86141Runner::startStream(uint8_t led, uint16_t seconds, Print &out) {
+    if (led > 3) return fail("invalid physical LED", out);
+    return startConfiguredStream(led, seconds, out);
+}
+
+bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print &out) {
     lastSucceeded_ = false;
     if (seconds < 1 || seconds > 60) return fail("stream duration must be 1..60 seconds", out);
     resetDiagnosticCounters();
@@ -680,17 +739,29 @@ bool Max86141Runner::startStream(uint8_t led, uint16_t seconds, Print &out) {
         out.println("DARK_CONFIG range_nA=16384 sps=25 tint_us=117.3");
         delay(2);
     }
+    if (led == 4) {
+        out.println("WEAR_CONFIG protocol=1 sps=25 ppg=2 slots=3 offset_counts=0");
+        delay(2);
+        out.println("WEAR_CONFIG leds=1,2,3 pa=8 range_mA=31 verified=yes");
+        delay(2);
+        out.println("WEAR_CONFIG tags=01,07,02,08,03,09");
+        delay(2);
+    }
     streamStats_ = CaptureStats{};
     streamStart_ = lastPoll_ = millis();
     streamSettling_ = true;
     streaming_ = true;
     lastStatus_ = "stream settling";
-    if (!printHeader(out)) return false;
+    if (led != 4 && !printHeader(out)) return false;
     return true;
 }
 
 bool Max86141Runner::startDarkStream(uint16_t seconds, Print &out) {
     return startStream(0, seconds, out);
+}
+
+bool Max86141Runner::startWearStream(uint16_t seconds, Print &out) {
+    return startConfiguredStream(4, seconds, out);
 }
 
 void Max86141Runner::pollStream(Print &out) {
@@ -699,10 +770,32 @@ void Max86141Runner::pollStream(Print &out) {
     if (streamSettling_ && now - streamStart_ >= SETTLE_MS) {
         if (!check(device_.flushFifo(), out)) return;
         nextChannel_ = 1;
+        nextWearWord_ = 0;
         streamSettling_ = false;
-        acquisitionStart_ = lastPoll_ = now;
-        diagnosticAcquisitionStarted_ = true;
-        lastStatus_ = "stream acquiring";
+        lastPoll_ = now;
+        if (activeLed_ == 4) {
+            // FLUSH_FIFO resets pointers, not necessarily the active LED exposure.
+            wearSyncPending_ = true;
+            wearSyncExpected_ = 6;
+            wearSyncDiscarded_ = 0;
+            wearSyncStart_ = now;
+            lastStatus_ = "wear synchronizing";
+        } else {
+            acquisitionStart_ = now;
+            diagnosticAcquisitionStarted_ = true;
+            lastStatus_ = "stream acquiring";
+        }
+    }
+    if (wearSyncPending_) {
+        if (now - wearSyncStart_ >= 100) {
+            fail("wear frame synchronization timeout", out);
+            return;
+        }
+        if (now - lastPoll_ >= POLL_MS) {
+            lastPoll_ = now;
+            readSamples(streamStats_, out, true);
+        }
+        return;
     }
     if (!streamSettling_ && now - acquisitionStart_ >= streamDuration_) {
         if (!readSamples(streamStats_, out, true)) return;

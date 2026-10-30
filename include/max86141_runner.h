@@ -39,6 +39,7 @@ class Max86141Runner {
     bool captureLed(uint8_t led, CaptureStats &stats, Print &out);
     bool startStream(uint8_t led, uint16_t seconds, Print &out);
     bool startDarkStream(uint16_t seconds, Print &out);
+    bool startWearStream(uint16_t seconds, Print &out);
     void pollStream(Print &out);
     bool stop(Print &out);
     void abortOutput();
@@ -67,6 +68,7 @@ class Max86141Runner {
     bool fail(const char *reason, Print &out);
     bool check(MAX86141Status status, Print &out);
     bool configureLed(uint8_t led, Print &out);
+    bool startConfiguredStream(uint8_t mode, uint16_t seconds, Print &out);
     bool readSamples(CaptureStats &stats, Print &out, bool emit);
     bool printHeader(Print &out);
     bool finishAcquisition(CaptureStats &stats, Print &out);
@@ -85,6 +87,11 @@ class Max86141Runner {
     const char *lastStatus_ = "not probed";
     uint8_t activeLed_ = 0;
     uint8_t nextChannel_ = 1;
+    uint8_t nextWearWord_ = 0;
+    bool wearSyncPending_ = false;
+    uint8_t wearSyncExpected_ = 6;
+    uint8_t wearSyncDiscarded_ = 0;
+    uint32_t wearSyncStart_ = 0;
     uint32_t acquisitionStart_ = 0;
     uint32_t streamStart_ = 0;
     uint32_t streamDuration_ = 0;

@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 enum class CommandType : uint8_t {
-    INVALID, PROBE, TEST, NEXT, STOP, STATUS, HELP, STREAM, CABLE, RAILS, IDCHECK, DARK
+    INVALID, PROBE, TEST, NEXT, STOP, STATUS, HELP, STREAM, CABLE, RAILS, IDCHECK, DARK, WEAR
 };
 
 enum class ParseError : uint8_t {
