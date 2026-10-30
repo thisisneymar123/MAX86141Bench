@@ -19,6 +19,8 @@ jobs:
           python-version: '3.11'
       - name: Project and PowerShell helper contracts
         run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Desktop host parser and session tests (no hardware)
+        run: python -m unittest discover -s host/tests -p 'test_*.py' -v
 
   native-and-build:
     runs-on: ubuntu-latest
@@ -34,5 +36,9 @@ jobs:
         run: pio test -e native
       - name: LED-off contracts and real runner boundary tests
         run: python -m unittest discover -s tests -p 'test_dark*.py' -v
+      - name: Wearable raw runner boundary tests (no hardware)
+        run: python -m unittest discover -s tests -p 'test_wear*.py' -v
+      - name: Portable desktop host tests (no serial device)
+        run: python -m unittest discover -s host/tests -p 'test_*.py' -v
       - name: Compile ESP32-S3 application without uploading
         run: pio run -e max86141_test

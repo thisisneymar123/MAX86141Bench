@@ -11,6 +11,7 @@ struct FakeSpiState {
     uint8_t registers[256] = {};
     unsigned reads[256] = {};
     int corruptZeroRegister = -1;
+    int corruptRegister = -1;
     std::vector<FakeSpiWrite> writes;
     std::vector<uint8_t> fifo;
     size_t fifoPosition = 0;
@@ -35,6 +36,7 @@ class SPIClass {
             if (address_ == 0x08)
                 return fakeSpi.fifoPosition < fakeSpi.fifo.size() ? fakeSpi.fifo[fakeSpi.fifoPosition++] : 0;
             if (address_ == fakeSpi.corruptZeroRegister && fakeSpi.registers[address_] == 0) return 1;
+            if (address_ == fakeSpi.corruptRegister) return fakeSpi.registers[address_] ^ 1;
             return fakeSpi.registers[address_];
         }
         fakeSpi.writes.push_back(FakeSpiWrite{address_, value});

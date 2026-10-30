@@ -1,5 +1,10 @@
 # MAX86141 工程板上电与光学验证
 
+**人体佩戴原始采集预览：** 新增三波长顺序曝光的 `wear [seconds]` 及 Windows 图形上位机，
+说明见 [Raw Recorder](RAW_RECORDER.md)。仅记录原始双PD数据，不计算血氧或血红蛋白浓度。
+本预览尚未完成新模式实机/人体测试，也不代表电气隔离、光学或接触安全已合格。
+下方v1/v2为此前已完成的工程测试版本；新源码和构建产物不等于板内已更新。
+
 **当前版本：`20261030-v2`，工程预发布。** 私有仓库为
 [MAX86141Bench](https://github.com/thisisneymar123/MAX86141Bench)，
 [版本说明](docs/releases/20261030-v2.md)、[版本管理](docs/VERSIONING.md)、

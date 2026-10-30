@@ -358,6 +358,7 @@ void help() {
     console.println("Commands: probe | idcheck | test | next | stream <1|2|3> [seconds] | cable | rails [seconds] | stop | status | help");
     console.println("stream defaults to 10 seconds; maximum 60 seconds.");
     console.println("dark [seconds]: LED-off baseline, default 10, maximum 60.");
+    console.println("wear [seconds]: three-LED raw capture, default 10, maximum 60.");
     console.println("rails defaults to 30 seconds; maximum 60 seconds; power measurement only, no SPI/LED configuration.");
 }
 
@@ -567,6 +568,7 @@ const char *diagnosticCommandName(CommandType command) {
         case CommandType::PROBE: return "probe";
         case CommandType::STREAM: return "stream";
         case CommandType::DARK: return "dark";
+        case CommandType::WEAR: return "wear";
         case CommandType::STATUS: return "status";
         case CommandType::STOP: return "stop";
         case CommandType::TEST: return "test";
@@ -595,6 +597,7 @@ void executeCommand() {
     const bool busy = testActive || runner.streaming() || railMeasurement.active();
     if (busy && (command.type == CommandType::PROBE || command.type == CommandType::TEST ||
                  command.type == CommandType::STREAM || command.type == CommandType::DARK ||
+                 command.type == CommandType::WEAR ||
                  command.type == CommandType::CABLE ||
                  command.type == CommandType::RAILS || command.type == CommandType::IDCHECK)) {
         cancel("busy; issue a new command after shutdown");
@@ -657,6 +660,12 @@ void executeCommand() {
             if (!runner.ready() || !powerSafetyCheck(&console) ||
                 !runner.startDarkStream(command.seconds, console))
                 cancel("dark start failed");
+            break;
+        case CommandType::WEAR:
+            diagnosticCommand = "wear";
+            if (!runner.ready() || !powerSafetyCheck(&console) ||
+                !runner.startWearStream(command.seconds, console))
+                cancel("wear start failed");
             break;
         default: cancel("invalid command"); break;
     }

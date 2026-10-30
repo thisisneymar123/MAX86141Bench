@@ -61,6 +61,7 @@ ParsedCommand parseCommand(const char* input) {
     else if (strcmp(name, "rails") == 0) command.type = CommandType::RAILS;
     else if (strcmp(name, "idcheck") == 0) command.type = CommandType::IDCHECK;
     else if (strcmp(name, "dark") == 0) command.type = CommandType::DARK;
+    else if (strcmp(name, "wear") == 0) command.type = CommandType::WEAR;
     else return invalid(ParseError::UNKNOWN_COMMAND);
 
     if (command.type == CommandType::STREAM) {
@@ -72,8 +73,9 @@ ParsedCommand parseCommand(const char* input) {
         if (*input && !readDuration(input, command.seconds)) return invalid(ParseError::INVALID_ARGUMENTS);
         skipSpace(input);
     }
-    else if (command.type == CommandType::RAILS || command.type == CommandType::DARK) {
-        command.seconds = command.type == CommandType::DARK ? 10 : 30;
+    else if (command.type == CommandType::RAILS || command.type == CommandType::DARK ||
+             command.type == CommandType::WEAR) {
+        command.seconds = command.type == CommandType::RAILS ? 30 : 10;
         if (*input && !readDuration(input, command.seconds)) return invalid(ParseError::INVALID_ARGUMENTS);
         skipSpace(input);
     }
