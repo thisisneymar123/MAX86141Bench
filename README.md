@@ -1,10 +1,15 @@
 # MAX86141 工程板上电与光学验证
 
-**当前版本：`20261030-v1`，工程预发布。** 私有仓库为
+**当前版本：`20261030-v2`，工程预发布。** 私有仓库为
 [MAX86141Bench](https://github.com/thisisneymar123/MAX86141Bench)，
-[版本说明](docs/releases/20261030-v1.md)、[版本管理](docs/VERSIONING.md)、
+[版本说明](docs/releases/20261030-v2.md)、[版本管理](docs/VERSIONING.md)、
 [10-29实机记录](HIL_RETEST_2026-10-29.md)。版本号采用北京时间日期加当日序号，
 源码经分支/PR记录，编译固件随同名Release发布；不能把新源码等同于板内固件已更新。
+
+**10-30固定暗箱LED对照：** v2只扩展宿主脚本及测试记录，固件与v1字节一致，
+本轮未重新烧录。capture_led.py复用同一C8安全采集路径，单独标记LED/波长/偏置，
+普通LED采集偏置0，不能像dark一样扣8192。结果及限制见
+[固定暗箱对照](HIL_LED_ENCLOSURE_2026-10-30.md)，不冒充纯PD暗电流或整板验收。
 
 **10-30 LED-off暗基线：** 新增独立 `dark [seconds]`，六路LED及pilot电流全部置零并验证，
 双PD、25sps、ALC开启，ADD_OFFSET=8192码。dark CSV保留原始值、LED/波长均为0，

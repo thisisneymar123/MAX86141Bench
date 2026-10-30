@@ -1,4 +1,4 @@
-"""One bounded C8-only LED-off capture, with raw evidence and verified OFF.
+"""One bounded C8-only capture, default LED-off, with raw evidence and verified OFF.
 
 Requires pyserial. Does not flash firmware or operate the separate ECG board.
 """
@@ -12,7 +12,7 @@ import statistics
 import subprocess
 import time
 
-from stream_capture_validation import HEADER, validate_dark_capture
+from stream_capture_validation import HEADER, WAVELENGTHS, validate_capture, validate_dark_capture
 
 
 class DeviceLines:
@@ -28,7 +28,24 @@ class DeviceLines:
         return result
 
 
-def capture(seconds, prefix):
+def capture_settings(led, seconds):
+    if type(led) is not int or led not in (0, 1, 2, 3):
+        raise ValueError("Mode must select LED-off or physical LED1..3")
+    if type(seconds) is not int or seconds not in (2, 60):
+        raise ValueError("Bench windows must be exactly 2 or 60 seconds")
+    return {
+        "command": f"dark {seconds}" if led == 0 else f"stream {led} {seconds}",
+        "led": led, "wavelength_nm": WAVELENGTHS.get(led, 0),
+        "offset_counts": 8192 if led == 0 else 0,
+        "led_pa": 0 if led == 0 else 8, "pilot_pa": 0,
+        "nominal_led_range_mA": 31, "physical_led_current_measured": False,
+        "mode": ("LED-off AFE residual; ALC enabled; not isolated PD current" if led == 0 else
+                 "LED-on enclosure comparison; ALC enabled; not dark current"),
+    }
+
+
+def capture(seconds, prefix, led=0):
+    settings = capture_settings(led, seconds)
     import serial
     from serial.tools import list_ports
 
@@ -100,7 +117,7 @@ def capture(seconds, prefix):
             if ("3V3D=ON 5V=ON off_verified=no fault_latched=no" not in health or
                     not re.search(r"DIAGv1 run=[1-9][0-9]* failure=none terminal=none", health)):
                 raise RuntimeError("Fresh powered/diagnostic gate did not pass")
-            command("dark " + str(seconds))
+            command(settings["command"])
             end = time.monotonic() + seconds + 7
             completed = False
             while time.monotonic() < end:
@@ -108,7 +125,7 @@ def capture(seconds, prefix):
                     completed = True
                     break
             if not completed:
-                raise RuntimeError("Bounded dark capture completion was not received")
+                raise RuntimeError("Bounded capture completion was not received")
             drain(0.3)
             command("status")
             drain(1.0)
@@ -130,14 +147,15 @@ def capture(seconds, prefix):
                   "HOST: OFF UNCONFIRMED; disconnect MAX power", flush=True)
 
     report = {"target": target.serial_number, "port": target.device, "seconds": seconds,
-              "mode": "LED-off AFE residual; ALC enabled; not isolated PD current",
+              "mode": settings["mode"], "settings": settings,
               "off_verified": off_verified, "port_closed": not serial_port.is_open,
               "raw_bytes": byte_count, "tail_bytes": len(reader.tail),
               "chunks": chunks, "commands": commands, "error": error}
     try:
         if error or not off_verified or reader.tail:
             raise ValueError(error or "OFF or complete raw-line tail not verified")
-        report["validation"] = validate_dark_capture(lines, seconds)
+        report["validation"] = (validate_dark_capture(lines, seconds) if led == 0 else
+                                validate_capture(lines, led, seconds))
         if not report["validation"]["sample_count_acceptance_pass"]:
             raise ValueError("Window sample count exceeds the declared +/-1 policy")
         start = lines.index(HEADER) + 1
@@ -152,7 +170,7 @@ def capture(seconds, prefix):
             last = [value for elapsed, value in samples if elapsed >= (seconds - edge_seconds) * 1000]
             report["channels"][str(channel)] = {
                 "count": len(values), "raw_mean": statistics.mean(values),
-                "corrected_mean_counts": statistics.mean(values) - 8192,
+                "corrected_mean_counts": statistics.mean(values) - settings["offset_counts"],
                 "sd_counts": statistics.stdev(values), "raw_min": min(values), "raw_max": max(values),
                 "zero": values.count(0), "full": values.count(524287),
                 "edge_window_seconds": edge_seconds,
