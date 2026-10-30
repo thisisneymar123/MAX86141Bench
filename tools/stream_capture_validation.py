@@ -48,6 +48,31 @@ def _csv_row(line):
 
 
 def validate_capture(device_lines, led, seconds) -> dict:
+    return _validate_capture(device_lines, led, seconds)
+
+
+def validate_dark_capture(device_lines, seconds) -> dict:
+    """Require verified LED-off metadata plus the ordinary stream safety checks."""
+    if isinstance(device_lines, (str, bytes)):
+        raise ValueError("device_lines must contain individual text lines")
+    lines = list(device_lines)
+    result = _validate_capture(lines, 0, seconds, dark=True)
+    lines = [line.rstrip("\r\n") for line in lines]
+    header = lines.index(HEADER)
+    initial = max(i for i, line in enumerate(lines[:header]) if line.startswith("DIAGv1 "))
+    expected = [
+        "DARK_CONFIG mode=led_off alc=on offset_counts=8192",
+        "DARK_CONFIG led1_6_pa=0 pilot_pa=0 verified=yes",
+        "DARK_CONFIG range_nA=16384 sps=25 tint_us=117.3",
+    ]
+    metadata = [(i, line) for i, line in enumerate(lines) if line.startswith("DARK_CONFIG ")]
+    if ([line for _, line in metadata] != expected or
+            any(not initial < i < header for i, _ in metadata)):
+        raise ValueError("Fresh verified LED-off configuration is required before capture")
+    return result
+
+
+def _validate_capture(device_lines, led, seconds, dark=False) -> dict:
     """Validate a complete, host-prefix-free session or raise ValueError.
 
     The last pre-header DIAG identifies the fresh capture run. The final DIAG
@@ -56,7 +81,7 @@ def validate_capture(device_lines, led, seconds) -> dict:
     sample_count_acceptance_pass allows one endpoint sample per channel; it is
     a window-count policy, not a measurement of the sensor clock's accuracy.
     """
-    if type(led) is not int or led not in WAVELENGTHS:
+    if type(led) is not int or led not in ((0,) if dark else WAVELENGTHS):
         raise ValueError("LED must be 1, 2, or 3")
     if type(seconds) is not int or not 1 <= seconds <= 60:
         raise ValueError("Duration must be an integer from 1 to 60 seconds")
@@ -89,7 +114,7 @@ def validate_capture(device_lines, led, seconds) -> dict:
     expected_channel = 1
     for line in lines[start + 1:end]:
         row = _csv_row(line)
-        if row["led"] != led or row["nm"] != WAVELENGTHS[led]:
+        if row["led"] != led or row["nm"] != (0 if dark else WAVELENGTHS[led]):
             raise ValueError("CSV LED/wavelength does not match the requested capture")
         channel = row["ppg"]
         tag = "0x01" if channel == 1 else "0x07" if channel == 2 else None
