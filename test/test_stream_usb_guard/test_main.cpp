@@ -71,12 +71,33 @@ static void test_confirmed_loss_restricts_powered_commands_until_probe_reset() {
     TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::CABLE, 0));
     TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::STREAM, 0));
     TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::DARK, 0));
+    TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::BENCH, 0));
     TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::TEST, 0));
     TEST_ASSERT_FALSE(commandAllowed(guard, CommandType::NEXT, 0));
     guard.reset(true);
     TEST_ASSERT_TRUE(commandAllowed(guard, CommandType::RAILS, 0));
     TEST_ASSERT_TRUE(commandAllowed(guard, CommandType::STREAM, 0));
     TEST_ASSERT_TRUE(commandAllowed(guard, CommandType::DARK, 0));
+    TEST_ASSERT_TRUE(commandAllowed(guard, CommandType::BENCH, 0));
+}
+
+static void test_bench_cannot_restart_after_usb_reconnect_without_new_probe() {
+    StreamUsbGuard guard;
+    guard.reset(true);
+    TEST_ASSERT_TRUE(guard.commandAllowed(parseCommand("bench base 2").type));
+    TEST_ASSERT_TRUE(guard.observe(false, 10));
+    TEST_ASSERT_FALSE(guard.observe(false, 110));
+    TEST_ASSERT_FALSE(guard.observe(true, 111));
+    TEST_ASSERT_TRUE(guard.commandsReady());
+    const char *commands[] = {"bench base", "bench offset 2", "bench pd2low 60"};
+    for (const char *command : commands) {
+        const ParsedCommand parsed = parseCommand(command);
+        TEST_ASSERT_EQUAL_INT(static_cast<int>(ParseError::NONE), static_cast<int>(parsed.error));
+        TEST_ASSERT_FALSE(guard.commandAllowed(parsed.type));
+    }
+    TEST_ASSERT_TRUE(guard.commandAllowed(CommandType::PROBE));
+    guard.reset(true);
+    TEST_ASSERT_TRUE(guard.commandAllowed(CommandType::BENCH));
 }
 
 static void test_waiting_for_first_host_never_enables_io_or_confirms_loss() {
@@ -162,6 +183,7 @@ int main() {
     RUN_TEST(test_unresolved_usb_loss_cannot_extend_capture_deadline);
     RUN_TEST(test_recovery_after_original_deadline_cannot_erase_prior_pending);
     RUN_TEST(test_confirmed_loss_restricts_powered_commands_until_probe_reset);
+    RUN_TEST(test_bench_cannot_restart_after_usb_reconnect_without_new_probe);
     RUN_TEST(test_waiting_for_first_host_never_enables_io_or_confirms_loss);
     RUN_TEST(test_short_loss_holds_fifo_and_output_then_recovers);
     RUN_TEST(test_exact_deadline_confirms_loss_and_reconnect_requires_new_probe);

@@ -1,0 +1,9 @@
+# Python 3.14.6 Framework build with Tk 9; Apple Silicon macOS build environment.
+PyInstaller==6.22.3
+pyserial==3.5
+Pillow==12.2.0
+altgraph==0.17.5
+macholib==1.16.4
+packaging==26.3
+pyinstaller-hooks-contrib==2026.9
+setuptools==84.2.1

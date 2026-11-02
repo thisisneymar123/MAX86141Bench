@@ -9,6 +9,7 @@
 
 class Max86141Runner {
  public:
+    enum class BenchProfile : uint8_t { Base = 0, Offset = 1, Pd2Low = 2 };
     using SafetyCheck = bool (*)(Print *out);
     using FailureObserver = void (*)(const char *kind, const char *site,
                                     const char *detail, int available,
@@ -40,6 +41,8 @@ class Max86141Runner {
     bool startStream(uint8_t led, uint16_t seconds, Print &out);
     bool startDarkStream(uint16_t seconds, Print &out);
     bool startWearStream(uint16_t seconds, Print &out);
+    bool startBenchStream(BenchProfile profile, uint16_t seconds, Print &out);
+    void printAnalogStatus(Print &out) const;
     void pollStream(Print &out);
     bool stop(Print &out);
     void abortOutput();
@@ -67,8 +70,14 @@ class Max86141Runner {
     void requestShutdown();
     bool fail(const char *reason, Print &out);
     bool check(MAX86141Status status, Print &out);
-    bool configureLed(uint8_t led, Print &out);
-    bool startConfiguredStream(uint8_t mode, uint16_t seconds, Print &out);
+    bool configureLed(uint8_t led, Print &out, int8_t benchProfile = -1);
+    bool startConfiguredStream(uint8_t mode, uint16_t seconds, Print &out,
+                               int8_t benchProfile = -1);
+    bool printBenchConfiguration(Print &out);
+    bool printBenchLine(Print &out, const char *format, ...);
+    void resetAnalogStatus();
+    bool cacheAnalogStatus();
+    bool pollAnalogStatus(Print &out);
     bool readSamples(CaptureStats &stats, Print &out, bool emit);
     bool printHeader(Print &out);
     bool finishAcquisition(CaptureStats &stats, Print &out);
@@ -102,5 +111,17 @@ class Max86141Runner {
     uint32_t txAcceptedRows_ = 0;
     uint8_t diagnosticLed_ = 0;
     bool diagnosticAcquisitionStarted_ = false;
+    int8_t activeBenchProfile_ = -1;
+    uint32_t analogRun_ = 0;
+    uint32_t analogPolls_ = 0;
+    uint32_t analogAlcOverflow_ = 0;
+    uint32_t analogLedCompliance_ = 0;
+    uint32_t analogVddOutOfRange_ = 0;
+    uint8_t analogStatus1_ = 0;
+    uint8_t analogStatus2_ = 0;
+    uint8_t analogAlarmMask_ = 0;
+    bool analogMonitoring_ = false;
+    bool analogFinal_ = false;
+    bool analogReadFailed_ = false;
 };
 #endif

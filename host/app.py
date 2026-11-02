@@ -97,6 +97,8 @@ class Application:
         root.minsize(min(850, width), min(700, height))
         root.configure(background="#f3f5f6")
         root.protocol("WM_DELETE_WINDOW", self.close)
+        if sys.platform == "darwin":
+            root.createcommand("tk::mac::Quit", self.close)
         self.build()
         self.worker.start_thread()
         root.after(50, self.poll)

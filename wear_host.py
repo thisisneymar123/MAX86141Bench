@@ -1,4 +1,4 @@
-"""Desktop recorder entry point, also used by the Windows frozen build."""
+"""Desktop recorder entry point for source and Windows/macOS frozen builds."""
 
 from host.app import main
 

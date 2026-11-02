@@ -62,12 +62,29 @@ ParsedCommand parseCommand(const char* input) {
     else if (strcmp(name, "idcheck") == 0) command.type = CommandType::IDCHECK;
     else if (strcmp(name, "dark") == 0) command.type = CommandType::DARK;
     else if (strcmp(name, "wear") == 0) command.type = CommandType::WEAR;
+    else if (strcmp(name, "bench") == 0) command.type = CommandType::BENCH;
     else return invalid(ParseError::UNKNOWN_COMMAND);
 
     if (command.type == CommandType::STREAM) {
         if (*input < '1' || *input > '3') return invalid(ParseError::INVALID_ARGUMENTS);
         command.led = static_cast<uint8_t>(*input++ - '0');
         if (*input && !isSpace(*input)) return invalid(ParseError::INVALID_ARGUMENTS);
+        skipSpace(input);
+        command.seconds = 10;
+        if (*input && !readDuration(input, command.seconds)) return invalid(ParseError::INVALID_ARGUMENTS);
+        skipSpace(input);
+    }
+    else if (command.type == CommandType::BENCH) {
+        char profile[7] = {};
+        unsigned profileLength = 0;
+        while (*input && !isSpace(*input)) {
+            if (profileLength == sizeof(profile) - 1) return invalid(ParseError::INVALID_ARGUMENTS);
+            profile[profileLength++] = *input++;
+        }
+        if (strcmp(profile, "base") == 0) command.benchProfile = 0;
+        else if (strcmp(profile, "offset") == 0) command.benchProfile = 1;
+        else if (strcmp(profile, "pd2low") == 0) command.benchProfile = 2;
+        else return invalid(ParseError::INVALID_ARGUMENTS);
         skipSpace(input);
         command.seconds = 10;
         if (*input && !readDuration(input, command.seconds)) return invalid(ParseError::INVALID_ARGUMENTS);
