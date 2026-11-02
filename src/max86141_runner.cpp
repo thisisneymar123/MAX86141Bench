@@ -6,6 +6,7 @@
 #include "soc/io_mux_reg.h"
 #include "soc/soc.h"
 #include <stdio.h>
+#include <stdarg.h>
 
 using namespace max86141;
 
@@ -75,7 +76,64 @@ uint16_t Max86141Runner::wavelength(uint8_t led) {
     return led <= 3 ? wavelengths[led] : 0;
 }
 
+void Max86141Runner::resetAnalogStatus() {
+    ++analogRun_;
+    analogPolls_ = analogAlcOverflow_ = analogLedCompliance_ = analogVddOutOfRange_ = 0;
+    analogStatus1_ = analogStatus2_ = analogAlarmMask_ = 0;
+    analogMonitoring_ = true;
+    analogFinal_ = analogReadFailed_ = false;
+}
+
+bool Max86141Runner::cacheAnalogStatus() {
+    if (!transportStarted_ || !device_.initialized()) {
+        analogReadFailed_ = true;
+        return false;
+    }
+    uint8_t first = 0, second = 0;
+    const Status firstResult = device_.readRegister(REG_INTERRUPT_STATUS_1, first);
+    const Status secondResult = device_.readRegister(REG_INTERRUPT_STATUS_2, second);
+    ++analogPolls_;
+    // Both status registers clear on read. Preserve even the baseline and the
+    // final pre-shutdown read; never replace this latch with a diagnostic read.
+    analogStatus1_ |= first;
+    analogStatus2_ |= second;
+    analogAlarmMask_ |= first & (INT_ALC_OVERFLOW | INT_LED_COMPLIANCE | INT_VDD_OUT_OF_RANGE);
+    if (first & INT_ALC_OVERFLOW) ++analogAlcOverflow_;
+    if (first & INT_LED_COMPLIANCE) ++analogLedCompliance_;
+    if (first & INT_VDD_OUT_OF_RANGE) ++analogVddOutOfRange_;
+    if (firstResult != Status::Ok || secondResult != Status::Ok) analogReadFailed_ = true;
+    return !analogReadFailed_ && analogAlarmMask_ == 0;
+}
+
+bool Max86141Runner::pollAnalogStatus(Print &out) {
+    if (!analogMonitoring_) return true;
+    if (cacheAnalogStatus()) return true;
+    streamStats_.acquisitionError = true;
+    return fail(analogReadFailed_ ? "AFE status read failed" : "AFE analog alarm", out);
+}
+
+void Max86141Runner::printAnalogStatus(Print &out) const {
+    out.printf("AFE_STATUS run=%lu final=%u polls=%lu status1_or=0x%02X status2_or=0x%02X alarm_mask=0x%02X\n",
+               static_cast<unsigned long>(analogRun_), analogFinal_,
+               static_cast<unsigned long>(analogPolls_), analogStatus1_, analogStatus2_, analogAlarmMask_);
+    delay(2);
+    out.printf("AFE_STATUS run=%lu alc_ovf=%lu led_comp=%lu vdd_oor=%lu\n",
+               static_cast<unsigned long>(analogRun_), static_cast<unsigned long>(analogAlcOverflow_),
+               static_cast<unsigned long>(analogLedCompliance_), static_cast<unsigned long>(analogVddOutOfRange_));
+}
+
 bool Max86141Runner::finishShutdown(Print &out, ShutdownVerification verification) {
+    if (analogMonitoring_) {
+        analogMonitoring_ = false;
+        analogFinal_ = true;
+        if (!cacheAnalogStatus()) {
+            notifyFailure("runner_failure", "afe_shutdown", analogReadFailed_ ?
+                          "AFE status read failed" : "AFE analog alarm");
+            streamStats_.acquisitionError = true;
+            lastSucceeded_ = probePassed_ = false;
+            lastStatus_ = analogReadFailed_ ? "AFE status read failed" : "AFE analog alarm";
+        }
+    }
     streaming_ = false;
     wearSyncPending_ = false;
     activeLed_ = 0;
@@ -428,6 +486,9 @@ bool Max86141Runner::beginTransport(Print &out) {
 }
 
 void Max86141Runner::endTransport() {
+    // Without confirmed rails/transport a final status read is unsafe. Leave
+    // final=0 rather than manufacture a complete analog evidence record.
+    analogMonitoring_ = false;
     streaming_ = false;
     activeLed_ = 0;
     if (transportStarted_) spi_.end();
@@ -522,19 +583,25 @@ bool Max86141Runner::probe(Print &out) {
     return true;
 }
 
-bool Max86141Runner::configureLed(uint8_t led, Print &out) {
+bool Max86141Runner::configureLed(uint8_t led, Print &out, int8_t benchProfile) {
     if (!safetyOk(out)) return false;
     if (!finishShutdown(out)) return false;
     if (!probePassed_) return fail("successful probe required", out);
     if (led > 4) return fail("invalid acquisition mode", out);
+    activeBenchProfile_ = benchProfile;
+    resetAnalogStatus();
+    if (!pollAnalogStatus(out)) return false;
     const bool dark = led == 0;
     const bool wear = led == 4;
+    const bool bench = benchProfile >= 0;
     Configuration config;
     config.singlePpg = false;
     config.lowPower = true;
     config.alcDisabled = false;
-    config.addOffset = dark;
+    config.addOffset = dark || (bench && benchProfile != static_cast<int8_t>(BenchProfile::Base));
     config.ppg1Range = config.ppg2Range = AdcRange::Microamps16;
+    if (bench && benchProfile == static_cast<int8_t>(BenchProfile::Pd2Low))
+        config.ppg2Range = AdcRange::Microamps4;
     config.sampleRate = SampleRate::Sps25;
     config.integrationTime = IntegrationTime::Us117_3;
     config.ledSettling = LedSettling::Us12;
@@ -542,7 +609,10 @@ bool Max86141Runner::configureLed(uint8_t led, Print &out) {
     config.burstEnabled = false;
     config.timestampEnabled = false;
     config.fifoRollover = false;
-    config.interruptEnable1 = config.interruptEnable2 = 0;
+    // Rev5 LED_COMP status only asserts when LED_COMPB_EN is enabled, even
+    // though this runner polls the latched status without using the INT pin.
+    config.interruptEnable1 = INT_ALC_OVERFLOW | INT_LED_COMPLIANCE | INT_VDD_OUT_OF_RANGE;
+    config.interruptEnable2 = 0;
     config.pilotCurrent = 0;
     for (uint8_t i = 0; i < 6; ++i) {
         config.sequence[i] = LedSequence::None;
@@ -554,6 +624,7 @@ bool Max86141Runner::configureLed(uint8_t led, Print &out) {
         for (uint8_t i = 0; i < 3; ++i) {
             config.sequence[i] = static_cast<LedSequence>(i + 1);
             config.ledCurrent[i] = LED_PA;
+            if (bench) config.ledRange[i] = LedRange::Milliamp62;
         }
     } else {
         config.sequence[0] = dark ? LedSequence::Led1 : static_cast<LedSequence>(led);
@@ -564,10 +635,70 @@ bool Max86141Runner::configureLed(uint8_t led, Print &out) {
         return false;
     }
     if (!check(device_.flushFifo(), out)) return false;
+    if (!pollAnalogStatus(out)) return false;
     activeLed_ = led;
     nextChannel_ = 1;
     nextWearWord_ = wear ? 6 : 0;
     return true;
+}
+
+bool Max86141Runner::printBenchLine(Print &out, const char *format, ...) {
+    if (!safetyOk(out)) return false;
+    char line[128];
+    va_list args;
+    va_start(args, format);
+    const int length = vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    if (length <= 0 || length >= static_cast<int>(sizeof(line))) {
+        notifyFailure("runner_output_format", "bench_metadata", "invalid bench metadata length");
+        return fail("serial output backpressure", out);
+    }
+    const int available = out.availableForWrite();
+    if (available < length) {
+        notifyFailure("runner_output_capacity", "bench_metadata", "serial output backpressure",
+                      available, static_cast<size_t>(length), 0);
+        return fail("serial output backpressure", out);
+    }
+    const size_t written = out.write(reinterpret_cast<const uint8_t *>(line), length);
+    if (written != static_cast<size_t>(length)) {
+        notifyFailure("runner_output_write", "bench_metadata", "serial output backpressure",
+                      available, static_cast<size_t>(length), written);
+        return fail("serial output backpressure", out);
+    }
+    delay(2);
+    return true;
+}
+
+bool Max86141Runner::printBenchConfiguration(Print &out) {
+    static const char *profiles[] = {"base", "offset", "pd2low"};
+    const uint8_t ppg1 = activeBenchProfile_ == 0 ? 0x2B : activeBenchProfile_ == 1 ? 0x6B : 0x4B;
+    const struct { uint8_t address, expected, mask; } critical[] = {
+        {REG_INTERRUPT_ENABLE_1, 0x2A, 0xFE}, {REG_INTERRUPT_ENABLE_2, 0x00, 0x01},
+        {REG_FIFO_CONFIG_1, 0x10, 0x7F}, {REG_FIFO_CONFIG_2, 0x00, 0x1E},
+        {REG_SYSTEM_CONTROL, 0x04, 0x0F}, {REG_PPG_SYNC_CONTROL, 0x00, 0x9F},
+        {REG_PPG_CONFIG_1, ppg1, 0xFF}, {REG_PPG_CONFIG_2, 0x00, 0xFF},
+        {REG_PPG_CONFIG_3, 0xC0, 0xE7}, {REG_PHOTODIODE_BIAS, 0x11, 0x77},
+        {REG_LED_SEQUENCE_1, 0x21, 0xFF}, {REG_LED_SEQUENCE_2, 0x03, 0xFF},
+        {REG_LED_SEQUENCE_3, 0x00, 0xFF},
+        {REG_LED1_PA, LED_PA, 0xFF}, {REG_LED2_PA, LED_PA, 0xFF}, {REG_LED3_PA, LED_PA, 0xFF},
+        {REG_LED4_PA, 0x00, 0xFF}, {REG_LED5_PA, 0x00, 0xFF}, {REG_LED6_PA, 0x00, 0xFF},
+        {REG_LED_PILOT_PA, 0x00, 0xFF}, {REG_LED_RANGE_1, 0x15, 0x3F}, {REG_LED_RANGE_2, 0x00, 0x3F}
+    };
+    uint8_t actual[sizeof(critical) / sizeof(critical[0])] = {};
+    for (size_t i = 0; i < sizeof(critical) / sizeof(critical[0]); ++i) {
+        if (!safetyOk(out) || !check(device_.readRegister(critical[i].address, actual[i]), out)) return false;
+        if ((actual[i] & critical[i].mask) != critical[i].expected)
+            return fail("bench critical register mismatch", out);
+    }
+    if (!printBenchLine(out, "BENCH_CONFIG protocol=1 run=%lu profile=%s leds=1,2,3 pa=8 range_mA=62\n",
+                        static_cast<unsigned long>(analogRun_), profiles[activeBenchProfile_])) return false;
+    if (!printBenchLine(out, "BENCH_CONFIG pd1_range_nA=16384 pd2_range_nA=%u offset_counts=%u alc=on\n",
+                        activeBenchProfile_ == 2 ? 4096 : 16384, activeBenchProfile_ == 0 ? 0 : 8192)) return false;
+    if (!printBenchLine(out, "BENCH_CONFIG sps=25 ppg=2 slots=3 tint_us=117.3 tags=01,07,02,08,03,09\n")) return false;
+    for (size_t i = 0; i < sizeof(critical) / sizeof(critical[0]); ++i) {
+        if (!printBenchLine(out, "BENCH_REG addr=0x%02X value=0x%02X\n", critical[i].address, actual[i])) return false;
+    }
+    return pollAnalogStatus(out);
 }
 
 bool Max86141Runner::printHeader(Print &out) {
@@ -592,6 +723,7 @@ bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
         stats.acquisitionError = true;
         return false;
     }
+    if (!pollAnalogStatus(out)) { stats.acquisitionError = true; return false; }
     FifoReadResult result{};
     const Status status = device_.readFIFO(items_, 128, result);
     stats.fifoOverflowCount += result.overflowCount;
@@ -677,15 +809,20 @@ bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
         }
         ++txAcceptedRows_;
     }
+    if (!pollAnalogStatus(out)) { stats.acquisitionError = true; return false; }
     return true;
 }
 
 bool Max86141Runner::finishAcquisition(CaptureStats &stats, Print &out) {
     if (nextChannel_ != 1) ++stats.invalidTagCount;
     if (activeLed_ == 4 && nextWearWord_ != 0) ++stats.invalidTagCount;
-    const CaptureAssessment assessment = assessCapture(stats);
     const bool shutdownOk = finishShutdown(out);
     if (!shutdownOk) return false;
+    if (analogReadFailed_ || analogAlarmMask_) {
+        stats.acquisitionError = true;
+        return fail(analogReadFailed_ ? "AFE status read failed" : "AFE analog alarm", out);
+    }
+    const CaptureAssessment assessment = assessCapture(stats);
     if (assessment.result == AssessmentResult::FAIL) return fail("FIFO/capture assessment", out);
     lastSucceeded_ = true;
     lastStatus_ = assessment.result == AssessmentResult::WARN ? "WARN capture rails" : "PASS capture";
@@ -724,13 +861,14 @@ bool Max86141Runner::startStream(uint8_t led, uint16_t seconds, Print &out) {
     return startConfiguredStream(led, seconds, out);
 }
 
-bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print &out) {
+bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print &out, int8_t benchProfile) {
     lastSucceeded_ = false;
     if (seconds < 1 || seconds > 60) return fail("stream duration must be 1..60 seconds", out);
     resetDiagnosticCounters();
     diagnosticLed_ = led;
     streamDuration_ = static_cast<uint32_t>(seconds) * 1000;
-    if (!configureLed(led, out)) return false;
+    if (!configureLed(led, out, benchProfile)) return false;
+    if (benchProfile >= 0 && !printBenchConfiguration(out)) return false;
     if (led == 0) {
         out.println("DARK_CONFIG mode=led_off alc=on offset_counts=8192");
         delay(2);
@@ -739,7 +877,7 @@ bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print 
         out.println("DARK_CONFIG range_nA=16384 sps=25 tint_us=117.3");
         delay(2);
     }
-    if (led == 4) {
+    if (led == 4 && benchProfile < 0) {
         out.println("WEAR_CONFIG protocol=1 sps=25 ppg=2 slots=3 offset_counts=0");
         delay(2);
         out.println("WEAR_CONFIG leds=1,2,3 pa=8 range_mA=31 verified=yes");
@@ -762,6 +900,12 @@ bool Max86141Runner::startDarkStream(uint16_t seconds, Print &out) {
 
 bool Max86141Runner::startWearStream(uint16_t seconds, Print &out) {
     return startConfiguredStream(4, seconds, out);
+}
+
+bool Max86141Runner::startBenchStream(BenchProfile profile, uint16_t seconds, Print &out) {
+    if (static_cast<uint8_t>(profile) > static_cast<uint8_t>(BenchProfile::Pd2Low))
+        return fail("invalid bench profile", out);
+    return startConfiguredStream(4, seconds, out, static_cast<int8_t>(profile));
 }
 
 void Max86141Runner::pollStream(Print &out) {

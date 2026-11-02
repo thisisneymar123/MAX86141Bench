@@ -1,5 +1,9 @@
 # MAX86141 原始采集上位机
 
+macOS Apple Silicon 独立应用：双击 `MAX86141 Raw Recorder.app`，无需安装 Python。
+启动不会自动连接或采集；macOS 退出菜单和 Command-Q 也会等待现有的有序关闭流程。
+构建方法和适用范围见 [macOS 说明](../packaging/MACOS.md)。
+
 界面控件、状态、采集模式、图轴及安全提示均为中文。设备原始日志、串口命令、
 CSV 列名和原始 ADC 数据保持原样，不翻译或修改证据。中文模式对应协议如下：
 三波长原始采集=`wear`；单波长=`stream 1/2/3`；LED 关闭暗基线=`dark`。
@@ -10,6 +14,9 @@ Windows 启动命令（在仓库根目录执行）：
 python -m pip install -r host/requirements.txt
 python -m host.app
 ```
+
+Windows 管道/重定向中的中文帮助请使用 `python -X utf8 wear_host.py --help`。
+非仓库目录导入测试显式使用 UTF-8 子进程及解码，不将默认 CP1252 管道兼容性写成已验证。
 
 连接后选择模式和 1 至 60 秒时长，阅读实验用途安全须知后开始。只有新鲜供电状态
 读回确认后，界面才显示“供电关闭已确认”；关闭串口不等于供电已确认关闭。

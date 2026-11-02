@@ -38,6 +38,10 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_dark*.py' -v
       - name: Wearable raw runner boundary tests (no hardware)
         run: python -m unittest discover -s tests -p 'test_wear*.py' -v
+      - name: AFE status and bench comparison contracts (no hardware)
+        run: |
+          python -m unittest discover -s tests -p 'test_bench*.py' -v
+          python -m unittest discover -s tests -p 'test_capture_bench.py' -v
       - name: Portable desktop host tests (no serial device)
         run: python -m unittest discover -s host/tests -p 'test_*.py' -v
       - name: Compile ESP32-S3 application without uploading

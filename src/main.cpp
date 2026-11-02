@@ -360,6 +360,8 @@ void help() {
     console.println("dark [seconds]: LED-off baseline, default 10, maximum 60.");
     console.println("wear [seconds]: three-LED raw capture, default 10, maximum 60.");
     console.println("rails defaults to 30 seconds; maximum 60 seconds; power measurement only, no SPI/LED configuration.");
+    delay(2);
+    console.println("bench <base|offset|pd2low> [seconds]: off-body capture, default 10, max 60.");
 }
 
 void summary() {
@@ -569,6 +571,7 @@ const char *diagnosticCommandName(CommandType command) {
         case CommandType::STREAM: return "stream";
         case CommandType::DARK: return "dark";
         case CommandType::WEAR: return "wear";
+        case CommandType::BENCH: return "bench";
         case CommandType::STATUS: return "status";
         case CommandType::STOP: return "stop";
         case CommandType::TEST: return "test";
@@ -597,7 +600,7 @@ void executeCommand() {
     const bool busy = testActive || runner.streaming() || railMeasurement.active();
     if (busy && (command.type == CommandType::PROBE || command.type == CommandType::TEST ||
                  command.type == CommandType::STREAM || command.type == CommandType::DARK ||
-                 command.type == CommandType::WEAR ||
+                 command.type == CommandType::WEAR || command.type == CommandType::BENCH ||
                  command.type == CommandType::CABLE ||
                  command.type == CommandType::RAILS || command.type == CommandType::IDCHECK)) {
         cancel("busy; issue a new command after shutdown");
@@ -617,6 +620,9 @@ void executeCommand() {
                           runner.streaming() ? "stream" : "idle", testLed, testStage);
             delay(2);
             nirsPower.printStatus(console);
+            delay(2);
+            runner.printAnalogStatus(console);
+            delay(2);
             printStreamDiagnostics();
             summary();
             break;
@@ -666,6 +672,13 @@ void executeCommand() {
             if (!runner.ready() || !powerSafetyCheck(&console) ||
                 !runner.startWearStream(command.seconds, console))
                 cancel("wear start failed");
+            break;
+        case CommandType::BENCH:
+            diagnosticCommand = "bench";
+            if (!runner.ready() || !powerSafetyCheck(&console) ||
+                !runner.startBenchStream(static_cast<Max86141Runner::BenchProfile>(command.benchProfile),
+                                         command.seconds, console))
+                cancel("bench start failed");
             break;
         default: cancel("invalid command"); break;
     }
