@@ -23,6 +23,13 @@ calibrated reflection. Physical current/temperature/optical power unmeasured.
 - Latest full Python114:108pass,6 existing PowerShell-prerequisite failures on
   this Mac. Explicit portable subset108/108 excludes those six; final focused bench
   contracts39/39pass. GitHub Windows/full-suite status must be checked separately.
+- First remote CI passed Windows114 source/PowerShell contracts and Ubuntu
+  native/build checks, but the new host import/help fixture inherited CP1252
+  for its Chinese help pipe. Reproduced locally with PYTHONIOENCODING=cp1252;
+  corrected the fixture to explicit UTF-8 child mode and decoding, without
+  skipping Windows or changing production GUI/firmware/bundle bytes. Default
+  CP1252 redirected-help compatibility is not claimed. Final CI is checked
+  on the follow-up commit; PR history retains the initial failed run.
 - Independent pre-write review GO after actual AFE-before-DIAG fixture/order
   correction and lsof-error/cu+tty ownership gate correction. Diagnostics use
   first-terminal latching; cleanup does not rewrite stream_complete to cancel.

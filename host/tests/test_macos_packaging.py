@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 from pathlib import Path
 import plistlib
 import runpy
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -94,13 +96,19 @@ class MacOSPackagingTests(unittest.TestCase):
         self.assertFalse(output.exists())
 
     def test_entrypoint_help_imports_package_from_unrelated_cwd(self):
-        with tempfile.TemporaryDirectory() as folder:
-            result = subprocess.run(
-                [sys.executable, str(ROOT / "wear_host.py"), "--help"],
-                cwd=folder, capture_output=True, text=True,
-            )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("--demo", result.stdout)
+        for inherited_encoding in ("utf-8", "cp1252"):
+            with self.subTest(inherited_encoding=inherited_encoding):
+                with patch.dict(os.environ, {"PYTHONIOENCODING": inherited_encoding}):
+                    child_env = dict(os.environ, PYTHONIOENCODING="utf-8")
+                    with tempfile.TemporaryDirectory() as folder:
+                        result = subprocess.run(
+                            [sys.executable, "-X", "utf8", str(ROOT / "wear_host.py"), "--help"],
+                            cwd=folder, capture_output=True, text=True, encoding="utf-8",
+                            errors="strict", env=child_env,
+                        )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("--demo", result.stdout)
+                self.assertIn("\u5b9e\u9a8c\u6027", result.stdout)
 
     @unittest.skipUnless(sys.platform == "darwin", "Native macOS Quit integration")
     def test_native_quit_requests_ordered_shutdown_before_destroying_window(self):
