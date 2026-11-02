@@ -2,9 +2,12 @@
 
 Engineering prerelease `20261102-v1`. User approved off-body fixed-bench
 comparisons and explicitly selected62mA LED range with PA8 (~1.95mA nominal
-peak, NOT62mA actual output). No human acquisition in this session. Exact
-bench target type was not supplied; do not label this strict darkness or
-calibrated reflection. Physical current/temperature/optical power unmeasured.
+peak, NOT62mA actual output). No human acquisition in this session. The target
+was unspecified when immutable tag20261102-v1 was created. In a later reply
+to the scene question, the operator confirmed fixed white paper for reflection
+comparison. This post-tag documentation addendum records operator testimony,
+not independently verified positioning or calibrated reflection. Do not label
+the windows strict darkness. Physical current/temperature/optical power unmeasured.
 
 ## Implementation And Verification
 
@@ -127,7 +130,8 @@ an exact10s conversion-time window. No prespecified precision acceptance limit.
 ## Limits And Privacy
 
 No source-target positioning/control instrument was observed by the agent.
-Compare configurations only under the operator's fixed-scene assumption.
+Compare configurations only under the operator-reported fixed-white-paper
+scene assumption; target type was clarified after capture/tag creation.
 Raw counts across offsets/ADC ranges are not directly comparable. Use signed
 raw-offset and each PD's code scale, explicitly code-equivalent, not measured
 or isolated PD dark current. Range changes do not by themselves improve SNR
