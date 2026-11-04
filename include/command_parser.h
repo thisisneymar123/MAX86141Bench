@@ -19,6 +19,7 @@ struct ParsedCommand {
     uint8_t led = 0;
     uint8_t seconds = 0;
     uint8_t benchProfile = 0;
+    bool dieTemperature = false;
     AcquisitionParameters acquisition;
     FullAcquisitionParameters fullAcquisition;
 };

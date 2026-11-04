@@ -365,7 +365,7 @@ void help() {
     delay(2);
     console.println("acq MODE SECONDS RANGE PA1 PA2 PA3 ADC1 ADC2 TINT OFFSET");
     delay(2);
-    console.println("acq2 MODE SECONDS HEX32 (full atomic on-board controls)");
+    console.println("acq2 MODE SECONDS HEX32 [temp]");
 }
 
 void summary() {
@@ -631,6 +631,8 @@ void executeCommand() {
             runner.printAnalogStatus(console);
             delay(2);
             printStreamDiagnostics();
+            delay(2);
+            console.println("CAPABILITIES die_temp=1");
             summary();
             break;
         case CommandType::STOP:
@@ -696,7 +698,8 @@ void executeCommand() {
         case CommandType::ACQ2:
             diagnosticCommand = "acq2";
             if (!runner.ready() || !powerSafetyCheck(&console) ||
-                !runner.startFullAcquisition(command.led,command.seconds,command.fullAcquisition,console))
+                !runner.startFullAcquisition(command.led, command.seconds, command.fullAcquisition, console,
+                                             command.dieTemperature))
                 cancel("full acquisition start failed");
             break;
         default: cancel("invalid command"); break;

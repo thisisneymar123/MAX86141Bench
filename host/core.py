@@ -277,8 +277,31 @@ class Settings:
     def count_policy(self): return "nominal_internal_clock_2pct_plus_1_frame" if self.is_full else "nominal_25fps_plus_minus_1_frame"
 
 
+def is_die_temperature(line):
+    return line == "DIE_TEMP" or line.startswith(("DIE_TEMP ", "DIE_TEMP\t"))
+
+
+def parse_die_temperature(line, duration_ms):
+    match = re.fullmatch(r"DIE_TEMP elapsed_ms=(0|[1-9][0-9]{0,4}) c16=(0|-?[1-9][0-9]{0,3})", line)
+    if match is None or int(match[1]) > duration_ms:
+        return None
+    c16 = int(match[2])
+    return c16 if -2048 <= c16 <= 2047 else None
+
+
+def decode_device_line(raw, allow_temperature):
+    line = raw.decode("ascii", errors="surrogateescape" if allow_temperature else "strict")
+    if allow_temperature and is_die_temperature(line):
+        return line  # Preserve malformed optional telemetry without admitting it as a sample.
+    if not line.isascii(): raw.decode("ascii", errors="strict")
+    if "\r" in line: raise ValueError("Unexpected carriage return")
+    return line
+
+
 class LineDecoder:
-    def __init__(self): self.tail = b""
+    def __init__(self):
+        self.tail = b""
+        self.allow_temperature = False
 
     def feed(self, data):
         self.tail += data
@@ -286,8 +309,7 @@ class LineDecoder:
         while b"\n" in self.tail:
             raw, self.tail = self.tail.split(b"\n", 1)
             if len(raw) > 4096: raise ValueError("Oversized device line")
-            line = raw.rstrip(b"\r").decode("ascii", errors="strict")
-            if "\r" in line: raise ValueError("Unexpected carriage return")
+            line = decode_device_line(raw.rstrip(b"\r"), self.allow_temperature)
             if line: lines.append(line)
         if len(self.tail) > 4096: raise ValueError("Oversized device line")
         return lines
@@ -360,6 +382,8 @@ class CaptureSession:
         self.last_elapsed = -1
 
     def consume(self, line):
+        if self.settings.is_full and is_die_temperature(line):
+            return None
         self.lines.append(line)
         if line == HEADER:
             if self.started: raise ValueError("Duplicate CSV header")
@@ -616,7 +640,7 @@ class EvidenceWriter:
                                datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8])
         self.settings, self.simulated = settings, simulated
         self._raw = self.prefix.with_suffix(".raw.bin").open("xb")
-        self._log = self.prefix.with_suffix(".device.log").open("x", encoding="ascii", newline="\n")
+        self._log = self.prefix.with_suffix(".device.log").open("x", encoding="ascii", errors="surrogateescape", newline="\n")
         self._csv = self.prefix.with_suffix(".csv").open("x", encoding="ascii", newline="")
         self.csv = csv.writer(self._csv)
         self.csv.writerow(("frame_index", "elapsed_ms", "led", "wavelength_nm", "tag", "ppg", "value"))
@@ -630,7 +654,7 @@ class EvidenceWriter:
     def finish(self, report):
         for file in (self._raw, self._log, self._csv): file.flush(); file.close()
         raw_lines = [s.rstrip(b"\r") for s in self.prefix.with_suffix(".raw.bin").read_bytes().split(b"\n") if s]
-        log_lines = self.prefix.with_suffix(".device.log").read_bytes().splitlines()
+        log_lines = self.prefix.with_suffix(".device.log").read_bytes().split(b"\n")[:-1]
         report = dict(report, raw_log_match=raw_lines == log_lines,
                       simulated=self.simulated, mode=self.settings.mode,
                       seconds=self.settings.seconds, acquisition="experimental raw; no clinical interpretation",
@@ -645,7 +669,7 @@ class EvidenceWriter:
             requested_record["pa"], applied_record["pa"] = list(requested.pa), list(applied.pa)
             try:
                 replay = CaptureSession(self.settings)
-                for line in log_lines: replay.consume(line.decode("ascii"))
+                for line in log_lines: replay.consume(decode_device_line(line, self.settings.is_full))
                 expected_rows = [["frame_index", "elapsed_ms", "led", "wavelength_nm", "tag", "ppg", "value"]]
                 expected_rows += [[str(sample.frame_index), str(sample.elapsed_ms), str(sample.led),
                                    str(sample.wavelength_nm), f"0x{sample.tag:02X}", str(sample.ppg), str(sample.value)]

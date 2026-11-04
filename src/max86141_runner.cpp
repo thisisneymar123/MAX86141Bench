@@ -123,6 +123,7 @@ void Max86141Runner::printAnalogStatus(Print &out) const {
 }
 
 bool Max86141Runner::finishShutdown(Print &out, ShutdownVerification verification) {
+    temperatureEnabled_ = temperaturePending_ = false;
     if (analogMonitoring_) {
         analogMonitoring_ = false;
         analogFinal_ = true;
@@ -491,6 +492,7 @@ void Max86141Runner::endTransport() {
     // Without confirmed rails/transport a final status read is unsafe. Leave
     // final=0 rather than manufacture a complete analog evidence record.
     analogMonitoring_ = false;
+    temperatureEnabled_ = temperaturePending_ = false;
     streaming_ = false;
     activeLed_ = 0;
     if (transportStarted_) spi_.end();
@@ -503,6 +505,7 @@ void Max86141Runner::endTransport() {
 }
 
 void Max86141Runner::invalidateProbe() {
+    temperatureEnabled_ = temperaturePending_ = false;
     streaming_ = false;
     probePassed_ = false;
     lastSucceeded_ = false;
@@ -1096,14 +1099,59 @@ bool Max86141Runner::startAcquisition(uint8_t mode, uint16_t seconds,
 }
 
 bool Max86141Runner::startFullAcquisition(uint8_t mode, uint16_t seconds,
-                                        const FullAcquisitionParameters &parameters, Print &out) {
+                                        const FullAcquisitionParameters &parameters, Print &out,
+                                        bool dieTemperature) {
     if (streaming_ || mode > 4 || seconds < 1 || seconds > 60 || !parameters.valid(mode)) {
         lastSucceeded_=false;
         lastStatus_="invalid or busy full acquisition request";
         out.println("FAIL invalid or busy full acquisition request");
         return false;
     }
-    return startConfiguredStream(mode,seconds,out,-1,nullptr,&parameters);
+    if (!startConfiguredStream(mode, seconds, out, -1, nullptr, &parameters)) return false;
+    temperatureEnabled_ = dieTemperature;
+    temperaturePending_ = false;
+    nextTemperatureElapsed_ = 0;
+    return true;
+}
+
+void Max86141Runner::pollTemperature(Print &out) {
+    if (!temperatureEnabled_ || !diagnosticAcquisitionStarted_) return;
+    const uint32_t elapsed = millis() - acquisitionStart_;
+    if (elapsed >= streamDuration_) return;
+    const auto elapsedMs = static_cast<unsigned long>(elapsed);
+    char line[48];
+    int length = 0;
+    if (temperaturePending_) {
+        bool ready = false;
+        // Read TEMP_EN instead of consuming the clear-on-read AFE status.
+        const Status status = device_.temperatureReady(ready);
+        if (status == Status::Ok && !ready && elapsed - temperatureStartElapsed_ < TEMPERATURE_TIMEOUT_MS)
+            return;
+        temperaturePending_ = false;
+        float degrees = 0.0f;
+        if (status == Status::Ok && ready && device_.readTemperature(degrees) == Status::Ok) {
+            length = snprintf(line, sizeof(line), "DIE_TEMP elapsed_ms=%lu c16=%d\n",
+                              elapsedMs, static_cast<int>(degrees * 16.0f));
+        }
+    } else {
+        if (elapsed < nextTemperatureElapsed_) return;
+        nextTemperatureElapsed_ = elapsed + 1000;
+        temperatureStartElapsed_ = elapsed;
+        bool alreadyClear = true;
+        // Confirm the one-shot armed; a bus stuck low also looks like TEMP_EN=0.
+        if (device_.startTemperatureMeasurement() == Status::Ok &&
+            device_.temperatureReady(alreadyClear) == Status::Ok && !alreadyClear) {
+            temperaturePending_ = true;
+            return;
+        }
+    }
+    if (!length)
+        length = snprintf(line, sizeof(line), "DIE_TEMP elapsed_ms=%lu status=unavailable\n", elapsedMs);
+    // Preserve room for mandatory output; a genuine transport failure still fails closed.
+    constexpr int MANDATORY_TX_RESERVE = 64;
+    if (length > 0 && length < static_cast<int>(sizeof(line)) &&
+        out.availableForWrite() >= length + MANDATORY_TX_RESERVE)
+        out.write(reinterpret_cast<const uint8_t *>(line), static_cast<size_t>(length));
 }
 
 void Max86141Runner::pollStream(Print &out) {
@@ -1167,7 +1215,8 @@ void Max86141Runner::pollStream(Print &out) {
     }
     if (now - lastPoll_ >= POLL_MS) {
         lastPoll_ = now;
-        readSamples(streamStats_, out, !streamSettling_);
+        if (readSamples(streamStats_, out, !streamSettling_) && !streamSettling_)
+            pollTemperature(out);
     }
 }
 

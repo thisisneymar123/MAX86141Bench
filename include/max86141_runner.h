@@ -48,7 +48,8 @@ class Max86141Runner {
     bool startAcquisition(uint8_t mode, uint16_t seconds,
                           const AcquisitionParameters &parameters, Print &out);
     bool startFullAcquisition(uint8_t mode, uint16_t seconds,
-                              const FullAcquisitionParameters &parameters, Print &out);
+                              const FullAcquisitionParameters &parameters, Print &out,
+                              bool dieTemperature = false);
     void printAnalogStatus(Print &out) const;
     void pollStream(Print &out);
     bool stop(Print &out);
@@ -92,6 +93,7 @@ class Max86141Runner {
     void resetAnalogStatus();
     bool cacheAnalogStatus();
     bool pollAnalogStatus(Print &out);
+    void pollTemperature(Print &out);
     bool readSamples(CaptureStats &stats, Print &out, bool emit);
     bool printHeader(Print &out);
     bool finishAcquisition(CaptureStats &stats, Print &out);
@@ -123,6 +125,10 @@ class Max86141Runner {
     uint32_t streamDuration_ = 0;
     uint32_t lastPoll_ = 0;
     bool streamSettling_ = false;
+    bool temperatureEnabled_ = false;
+    bool temperaturePending_ = false;
+    uint32_t temperatureStartElapsed_ = 0;
+    uint32_t nextTemperatureElapsed_ = 0;
     SafetyCheck safetyCheck_ = nullptr;
     FailureObserver failureObserver_ = nullptr;
     uint32_t txAcceptedRows_ = 0;

@@ -7,7 +7,11 @@ import threading
 import time
 
 from .core import (CaptureSession, DeviceCaptureFailure, EvidenceWriter, HEADER, LineDecoder, Settings,
-                   CYCLE, WAVELENGTHS, WEAR_METADATA, require_probe, require_status, select_target)
+                   CYCLE, WAVELENGTHS, WEAR_METADATA, is_die_temperature, parse_die_temperature,
+                   require_probe, require_status, select_target)
+
+
+DIE_TEMPERATURE_CAPABILITY = "CAPABILITIES die_temp=1"
 
 
 class Stopped(Exception): pass
@@ -25,6 +29,7 @@ class SerialWorker:
         self.writer = None
         self.session = None
         self.parse_enabled = False
+        self.temperature_requested = False
         self.off_verified = False
         self.simulated = False
 
@@ -67,10 +72,19 @@ class SerialWorker:
                     if sample is not None:
                         if self.writer: self.writer.sample(sample)
                         self.event("sample", sample)
+                    elif self.parse_enabled and self.temperature_requested:
+                        self._temperature_event(self.session, line)
                 else: self.session.lines.append(line)
-            if not line[:1].isdigit(): self.event("log", line)
+            if not line[:1].isdigit():
+                self.event("log", line if line.isascii() else line.encode("ascii", errors="backslashreplace").decode("ascii"))
         if parse_error is not None: raise parse_error
         return records
+
+    def _temperature_event(self, session, line):
+        if line == HEADER:
+            self.event("temperature_monitoring")
+        elif session.started and session.done is None and is_die_temperature(line):
+            self.event("temperature", parse_die_temperature(line, session.settings.seconds * 1000))
 
     def _query(self, command, end, timeout=4, cancellable=False):
         if cancellable and self.stop_requested.is_set(): raise Stopped("Stopped by user")
@@ -145,12 +159,15 @@ class SerialWorker:
             probe = self._query("probe", lambda line: line == "PASS passive identity/reset/configuration",
                                 timeout=12, cancellable=True)
             require_probe(probe)
-            require_status(self._status(), True)
+            status = self._status()
+            require_status(status, True)
             if self.stop_requested.is_set() or self.close_requested.is_set():
                 raise Stopped("Stopped by user")
             self.off_verified = False
             self.event("state", "ACQUIRING")
-            self._send(settings.command)
+            self.temperature_requested = settings.is_full and DIE_TEMPERATURE_CAPABILITY in status
+            self.decoder.allow_temperature = self.temperature_requested
+            self._send(settings.command + (" temp" if self.temperature_requested else ""))
             deadline = (time.monotonic() + settings.seconds + settings.startup_allowance_seconds +
                         settings.endpoint_completion_grace_ms / 1000 + 7)
             while time.monotonic() < deadline:
@@ -169,6 +186,7 @@ class SerialWorker:
             self.parse_enabled = False
             self.event("state", "STOPPING")
             self._safe_off()
+            self.temperature_requested = self.decoder.allow_temperature = False
             try:
                 if error: raise ValueError(error)
                 result = self.session.validate(tail=self.decoder.tail, off_verified=self.off_verified)
@@ -229,6 +247,7 @@ class DemoWorker(SerialWorker):
             writer.raw((line + "\r\n").encode("ascii")); writer.line(line)
             sample = session.consume(line)
             if sample is not None: writer.sample(sample); self.event("sample", sample)
+            elif settings.is_full: self._temperature_event(session, line)
         emit("status=PASS passive identity/reset/configuration workflow=idle")
         emit("power tca=0x20 ready=yes 3V3D=ON 5V=ON off_verified=no fault_latched=no")
         emit("DIAGv1 run=1 failure=none terminal=none")
@@ -249,9 +268,14 @@ class DemoWorker(SerialWorker):
         emit(HEADER)
         cycle = CYCLE if settings.mode == "wear" else ((settings.led, 1, 1), (settings.led, 2, 7))
         frames = 0
+        next_temperature_ms = 1000
         target_frames = math.ceil(settings.seconds * settings.output_rate_hz)
         for frame in range(target_frames):
             if self.stop_requested.is_set() or self.close_requested.is_set(): break
+            elapsed = frame / settings.output_rate_hz
+            elapsed_ms = int(frame * 1000 / settings.output_rate_hz)
+            if settings.is_full and frame == 0:
+                emit("DIE_TEMP elapsed_ms=0 c16=524")
             for led, channel, tag in cycle:
                 applied = settings.applied_parameters
                 led_off = settings.mode == "dark" or applied is not None and applied.pa[led - 1] == 0
@@ -260,13 +284,19 @@ class DemoWorker(SerialWorker):
                 amplitude = 3 if led_off else (150 + led * 30) / channel
                 value = int(base + amplitude * math.sin(frame / settings.output_rate_hz * math.tau * 1.1 + led * 0.3))
                 value = min(524287, max(0, value))
-                emit(f"{int(frame*1000/settings.output_rate_hz)},{led},{WAVELENGTHS[led]},0x{tag:02X},{channel},{value}")
+                emit(f"{elapsed_ms},{led},{WAVELENGTHS[led]},0x{tag:02X},{channel},{value}")
             frames += 1
-            remaining = min(1 / settings.output_rate_hz, max(0, settings.seconds - frame / settings.output_rate_hz))
+            interval = min(1 / settings.output_rate_hz, max(0, settings.seconds - elapsed))
+            remaining = interval
             while remaining > 0 and not self.stop_requested.is_set() and not self.close_requested.is_set():
                 step = min(remaining, 0.05)
                 time.sleep(step)
                 remaining -= step
+                if (settings.is_full and not self.stop_requested.is_set() and not self.close_requested.is_set() and
+                        next_temperature_ms < settings.seconds * 1000 and
+                        next_temperature_ms <= round((elapsed + interval - remaining) * 1000)):
+                    emit(f"DIE_TEMP elapsed_ms={next_temperature_ms} c16=524")
+                    next_temperature_ms += 1000
         complete = frames == target_frames
         writer.finish({"complete": False, "demo_complete": complete, "off_verified": False,
                        "hardware_validated": False, "sample_rows": len(session.samples)})

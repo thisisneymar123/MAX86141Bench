@@ -91,6 +91,11 @@ ParsedCommand parseCommand(const char* input) {
             (*input && !isSpace(*input)) || !command.fullAcquisition.valid(command.led))
             return invalid(ParseError::INVALID_ARGUMENTS);
         skipSpace(input);
+        if (strncmp(input, "temp", 4) == 0 && (!input[4] || isSpace(input[4]))) {
+            command.dieTemperature = true;
+            input += 4;
+            skipSpace(input);
+        }
     }
     else if (command.type == CommandType::ACQ) {
         AcquisitionParameters &parameters = command.acquisition;

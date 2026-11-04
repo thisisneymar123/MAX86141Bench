@@ -25,6 +25,9 @@ Windows 管道/重定向中的中文帮助请使用 `python -X utf8 wear_host.py
 连接后选择模式和 1 至 60 秒时长，阅读实验用途安全须知后开始。只有新鲜供电状态
 读回确认后，界面才显示“供电关闭已确认”；关闭串口不等于供电已确认关闭。
 模拟界面始终标记“模拟数据 / 未连接设备”，不得作为实机或人体安全通过的证据。
+支持温度遥测的固件会在采集状态行显示“芯片温度”，单位为摄氏度。读数为 MAX86141
+芯片内部温度，不是皮肤或体温，也不能作为热安全判断。等待首条遥测或固件不支持时显示
+`--`；采集期间温度无效或超过 3 秒未更新时显示“不可用”，结束时清空。
 
 以下为完整的技术约束与数据格式说明。
 
@@ -65,6 +68,11 @@ Wavelength mapping660/770/850nm is user supplied, not a spectral calibration.
 Elapsed values are FIFO-read timestamps, not exact conversion times. Duplicate
 elapsed values are retained. Complete wear frames have six ordered words; no
 missing frame/tag repair, deduplication or interpolation is performed.
+
+When the powered status advertises `CAPABILITIES die_temp=1`, the host requests
+optional temperature telemetry with the `acq2 ... temp` suffix. The `DIE_TEMP`
+records are kept in `.raw.bin` and `.device.log`, not written to the PPG CSV or
+included in frame validation. Older firmware still receives the original command.
 
 Completion requires formal device PASS, same-run diagnostics, exact raw/CSV/tx
 count closure, no residual serial tail and final verified OFF. The nominal frame

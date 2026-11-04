@@ -8,6 +8,7 @@ from pathlib import Path
 import queue
 import subprocess
 import sys
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -21,6 +22,7 @@ from .i18n import MODE_LABELS, VIEW_LABELS, mode_label, mode_value, power_label,
 COLORS = {0: "#626b75", 1: "#bd3e4a", 2: "#168575", 3: "#7957a4"}
 LABELS = {0: "LED 关闭", 1: "660 nm", 2: "770 nm", 3: "850 nm"}
 PLOT_WINDOW_SECONDS = 12
+TEMPERATURE_STALE_SECONDS = 3
 SAFETY = (
     "本软件仅用于实验性原始信号采集。本软件和板卡尚未通过医疗用途或人体接触安全资格验证。\n\n"
     "操作人员须独立确认绝缘外壳、电气隔离、光学与温升暴露限值，以及皮肤接触安全。"
@@ -121,6 +123,8 @@ class Application:
         self.power = tk.StringVar(value=power_label(False, simulated=args.demo))
         self.device = tk.StringVar(value="未打开串口")
         self.count = tk.StringVar(value="0 行")
+        self.temperature = tk.StringVar(value="--")
+        self.temperature_deadline = None
         self.path = tk.StringVar(value="")
         self.ack = tk.BooleanVar(value=args.demo)
         root.title("MAX86141 原始信号采集" + (" - 模拟数据" if args.demo else ""))
@@ -187,6 +191,8 @@ class Application:
         status = ttk.Frame(outer); status.pack(fill="x", pady=(0, 4))
         ttk.Label(status, textvariable=self.state, font=("Segoe UI", 10, "bold")).pack(side="left")
         ttk.Label(status, textvariable=self.count, foreground="#626b75").pack(side="left", padx=18)
+        ttk.Label(status, text="芯片温度").pack(side="left")
+        ttk.Label(status, textvariable=self.temperature, width=20).pack(side="left", padx=(6, 0))
         self.power_label = ttk.Label(status, textvariable=self.power, foreground="#a13232")
         self.power_label.pack(side="right")
         self.progress = ttk.Progressbar(outer, maximum=60)
@@ -263,6 +269,7 @@ class Application:
             plot.configure_history(settings.output_rate_hz)
             plot.reset()
         self.samples.clear(); self.total_rows = 0; self.count.set("0 行"); self.path.set("")
+        self.reset_temperature()
         self.progress.configure(maximum=settings.seconds); self.progress["value"] = 0
         self.busy = True; self.state.set(state_label("STARTING")); self.buttons()
         self.worker.submit("capture", settings=settings, folder=Path(self.output.get()))
@@ -276,6 +283,10 @@ class Application:
                     (selected is None or selected == led) for v in values]
             summary.append(f"PPG{plot.channel}：均值 {sum(data)/len(data):.2f}，范围 {min(data)}..{max(data)}" if data else f"PPG{plot.channel}：--")
         self.stats.configure(text="     |     ".join(summary))
+
+    def reset_temperature(self):
+        self.temperature.set("--")
+        self.temperature_deadline = None
 
     def poll(self):
         changed = False
@@ -293,19 +304,34 @@ class Application:
             elif kind == "disconnected":
                 self.connected = False; self.device.set("未打开串口")
                 self.state.set(state_label("DISCONNECTED"))
+                self.reset_temperature()
             elif kind == "off":
                 self.power.set(power_label(data, simulated=self.args.demo))
                 self.power_label.configure(foreground="#626b75" if self.args.demo else "#18734b" if data else "#a13232")
-            elif kind == "state": self.state.set(state_label(data))
+            elif kind == "temperature_monitoring":
+                self.temperature_deadline = time.monotonic() + TEMPERATURE_STALE_SECONDS
+            elif kind == "temperature":
+                suffix = "（模拟）" if self.args.demo else ""
+                self.temperature.set("不可用" if data is None else f"{data / 16:.2f} \u00b0C{suffix}")
+                self.temperature_deadline = None if data is None else time.monotonic() + TEMPERATURE_STALE_SECONDS
+            elif kind == "state":
+                self.state.set(state_label(data))
+                if data not in ("ACQUIRING", "SIMULATED ACQUIRING"): self.reset_temperature()
             elif kind == "result":
                 self.busy = False; self.path.set(data["prefix"])
+                self.reset_temperature()
                 if data.get("error"): self.add_log("采集未完成：" + data["error"])
-            elif kind == "error": self.busy = False; self.state.set(state_label("ERROR")); self.add_log(data)
+            elif kind == "error":
+                self.busy = False; self.state.set(state_label("ERROR")); self.add_log(data)
+                self.reset_temperature()
             elif kind == "log": self.add_log(data)
             elif kind == "closed":
                 if not data and not self.args.demo:
                     messagebox.showwarning("供电关闭未确认", "无法确认 MAX 供电已关闭。请先断开 MAX 供电，再接触或操作板卡。")
                 self.root.destroy(); return
+        if self.temperature_deadline is not None and time.monotonic() >= self.temperature_deadline:
+            self.temperature.set("不可用")
+            self.temperature_deadline = None
         if changed: self.redraw()
         self.buttons(); self.root.after(75, self.poll)
 
@@ -347,6 +373,7 @@ class Application:
     def close(self):
         if self.closing: return
         self.closing = True; self.state.set(state_label("STOPPING / WAITING FOR OFF"))
+        self.reset_temperature()
         self.buttons(); self.worker.close()
 
     def screenshot(self):

@@ -55,12 +55,15 @@ class PlotHistoryTests(unittest.TestCase):
         application.samples = defaultdict(lambda: deque(maxlen=1500))
         application.samples[(1, 1)].append(123)
         application.count, application.path, application.state = Value(), Value(), Value()
+        application.temperature, application.temperature_deadline = Value('31.25'), 10
         application.progress, application.buttons = Progress(), lambda: None
         sent = []
         application.worker = SimpleNamespace(submit=lambda *args, **kwargs: sent.append((args, kwargs)))
         application.start(safety_prompt=False)
         self.assertEqual(application.samples[(1, 1)].maxlen, 12290)
         self.assertEqual(list(application.samples[(1, 1)]), [])
+        self.assertEqual(application.temperature.get(), '--')
+        self.assertIsNone(application.temperature_deadline)
         self.assertTrue(all(plot.data[1].maxlen == 12290 for plot in application.plots))
         self.assertEqual(sent[0][1]['settings'].output_rate_hz, 1024)
 

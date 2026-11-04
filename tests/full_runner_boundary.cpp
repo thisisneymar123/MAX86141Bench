@@ -8,6 +8,7 @@ int main(int argc, char **argv) {
     require(argc >= 2,"case required");
     const std::string name=argv[1];
     const int arg=argc>2?atoi(argv[2]):0;
+    const bool telemetry = name == "temperature" && arg != 0;
     Max86141Runner runner; CaptureOutput out; seed(runner);
     FullAcquisitionParameters p;
     uint8_t mode=4;
@@ -61,7 +62,7 @@ int main(int argc, char **argv) {
         require(!runner.startFullAcquisition(mode,seconds,p,out),"full baseline alarm lost");
         stopped(runner);return 0;
     }
-    require(runner.startFullAcquisition(mode,seconds,p,out),"full start rejected");
+    require(runner.startFullAcquisition(mode,seconds,p,out,telemetry),"full start rejected");
     require(out.text.find("elapsed_ms,")==std::string::npos,"full header before synchronization");
     const FullAcquisitionParameters applied=p.applied(mode);
     char hex[33];applied.toHex(hex);
@@ -120,6 +121,77 @@ int main(int argc, char **argv) {
     require(runner.diagnosticAcquisitionStarted_,"full clock not started");
     snprintf(line,sizeof(line),"FULL_SYNC discarded=%u\n",name=="prefix"?(mode==4?5:1):0);
     require(out.text.find(line)!=std::string::npos && out.text.find("elapsed_ms,")>out.text.find(line),"full synchronization evidence/order");
+    if (name == "temperature") {
+        require(fakeSpi.reads[0x40] == 0, "temperature accessed before synchronization");
+        const auto poll = [&](uint32_t elapsed) {
+            fakeMillis = runner.acquisitionStart_ + elapsed;
+            runner.pollStream(out);
+        };
+        out.capacity = 256;
+        if (arg == 5) fakeSpi.corruptRegister = 0x40; // Stuck-low TEMP_EN readback.
+        const unsigned initialAnalogReads = fakeSpi.reads[0];
+        poll(10);
+        if (!telemetry) {
+            require(fakeSpi.reads[0x40] == 0 && out.text.find("DIE_TEMP") == std::string::npos,
+                    "legacy full command enabled telemetry");
+            return 0;
+        }
+        require(fakeSpi.registers[0x40] == 1, "one-shot not enabled");
+        require(fakeSpi.reads[0] == initialAnalogReads + 2, "temperature consumed AFE status");
+        if (arg == 5) {
+            require(out.text.find("DIE_TEMP elapsed_ms=10 status=unavailable\n") != std::string::npos,
+                    "failed one-shot arming reported a temperature");
+            require(runner.streaming() && fakeSpi.temperatureBursts == 0, "arming failure affected capture");
+            return 0;
+        }
+        require(out.text.find("DIE_TEMP") == std::string::npos, "temperature emitted before conversion");
+        poll(20);
+        require(fakeSpi.temperatureBursts == 0, "read unfinished temperature data");
+        if (arg == 2) {
+            poll(110);
+            require(out.text.find("DIE_TEMP elapsed_ms=110 status=unavailable\n") != std::string::npos,
+                    "stuck conversion not reported");
+            require(runner.streaming() && fakeSpi.temperatureBursts == 0, "timeout stopped stream or read old data");
+        } else if (arg == 4) {
+            require(runner.stop(out), "stop with temperature pending failed");
+            stopped(runner);
+            fakeSpi.registers[0x40] = 0;
+            poll(40);
+            require(fakeSpi.temperatureBursts == 0 && out.text.find("DIE_TEMP") == std::string::npos,
+                    "read temperature after stop");
+            require(runner.startFullAcquisition(mode, seconds, p, out), "legacy restart failed");
+            beginCapture(runner, out, mode);
+            poll(10);
+            require(out.text.find("DIE_TEMP") == std::string::npos, "pending telemetry leaked into legacy restart");
+            return 0;
+        } else {
+            fakeSpi.registers[0x40] = 0;
+            fakeSpi.registers[0x41] = 0xFF;
+            fakeSpi.registers[0x42] = 0xA8;
+            out.capacity = arg == 3 ? 63 : 256;
+            poll(40);
+            require(fakeSpi.temperatureBursts == 1, "integer and fraction were not burst-read");
+            require((out.text.find("DIE_TEMP elapsed_ms=40 c16=-8\n") != std::string::npos) == (arg == 1),
+                    "wrong signed fractional result or optional capacity not respected");
+            require(runner.streaming() && !runner.streamStats_.acquisitionError, "optional telemetry interrupted stream");
+            out.capacity = 256;
+        }
+        addFrame(mode);
+        poll(120);
+        require(runner.streamStats_.ppg1.count == 6 && runner.streamStats_.ppg2.count == 6,
+                "temperature affected FIFO count");
+        resetFifo();
+        fakeSpi.registers[0x40] = 0;
+        poll(1000);
+        require(fakeSpi.registers[0x40] == 0, "temperature conversion retriggered too soon");
+        poll(1010);
+        require(fakeSpi.registers[0x40] == 1, "missing periodic temperature conversion");
+        fakeSpi.registers[0] = INT_ALC_OVERFLOW;
+        poll(1020);
+        stopped(runner);
+        require(!runner.lastSucceeded(), "temperature suppressed AFE fault");
+        return 0;
+    }
     if (name=="config" || name=="prefix") return 0;
     if (name=="poll" || name=="final") {
         fakeSpi.registers[0]=arg;

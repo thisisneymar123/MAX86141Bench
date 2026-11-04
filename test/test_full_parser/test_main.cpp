@@ -92,6 +92,20 @@ static void full_parser_rejects_malformed_payload_and_guards_usb() {
     TEST_ASSERT_FALSE(guard.commandAllowed(CommandType::ACQ2));
 }
 
+static void full_parser_accepts_exact_optional_temperature_suffix() {
+    const char *command = "acq2 4 1 01010108080802020300000301010800 temp";
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(ParseError::NONE), static_cast<int>(parseCommand(command).error));
+    TEST_ASSERT_TRUE(parseCommand(command).dieTemperature);
+    TEST_ASSERT_FALSE(parseCommand("acq2 4 1 01010108080802020300000301010800").dieTemperature);
+    const char *invalid[] = {
+        "acq2 4 1 01010108080802020300000301010800temp",
+        "acq2 4 1 01010108080802020300000301010800 temp extra",
+        "acq2 4 1 01010108080802020300000301010800 temperature",
+    };
+    for (const char *input : invalid)
+        TEST_ASSERT_NOT_EQUAL(static_cast<int>(ParseError::NONE), static_cast<int>(parseCommand(input).error));
+}
+
 static void full_start_sync_accepts_one_prefix_but_no_reordering() {
     FullFrameSync sync;
     sync.reset(6);
@@ -121,6 +135,7 @@ int main() {
     RUN_TEST(full_parameters_roundtrip_masks_rates_and_registers);
     RUN_TEST(full_scalar_and_combination_boundaries_are_checked);
     RUN_TEST(full_parser_rejects_malformed_payload_and_guards_usb);
+    RUN_TEST(full_parser_accepts_exact_optional_temperature_suffix);
     RUN_TEST(full_start_sync_accepts_one_prefix_but_no_reordering);
     RUN_TEST(full_capture_can_have_one_complete_nonrail_frame);
     return UNITY_END();

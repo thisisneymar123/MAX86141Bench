@@ -73,6 +73,11 @@ class FullRunnerBoundary(unittest.TestCase):
             with self.subTest(case=case):
                 self.run_case(case)
 
+    def test_temperature_is_opt_in_nonblocking_and_preserves_safety(self):
+        for case in range(6):
+            with self.subTest(case=case):
+                self.run_case("temperature", case)
+
 
 if __name__ == "__main__":
     unittest.main()
