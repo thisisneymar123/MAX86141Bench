@@ -151,9 +151,13 @@ ChannelOpticalAssessment assessChannel(const SampleStats& dark1, const SampleSta
 }  // namespace
 
 CaptureAssessment assessCapture(const CaptureStats& capture) {
+    return assessCapture(capture, 25);
+}
+
+CaptureAssessment assessCapture(const CaptureStats& capture, uint32_t minimumSamples) {
     CaptureAssessment assessment;
-    if (capture.ppg1.count < 25) assessment.issues |= CAPTURE_TOO_FEW_PPG1;
-    if (capture.ppg2.count < 25) assessment.issues |= CAPTURE_TOO_FEW_PPG2;
+    if (capture.ppg1.count < minimumSamples) assessment.issues |= CAPTURE_TOO_FEW_PPG1;
+    if (capture.ppg2.count < minimumSamples) assessment.issues |= CAPTURE_TOO_FEW_PPG2;
     if (capture.fifoOverflowCount) assessment.issues |= CAPTURE_FIFO_OVERFLOW;
     if (capture.invalidTagCount) assessment.issues |= CAPTURE_INVALID_TAG;
     if (capture.acquisitionError) assessment.issues |= CAPTURE_ACQUISITION_ERROR;

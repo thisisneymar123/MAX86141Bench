@@ -2,6 +2,7 @@
 
 import argparse
 from collections import defaultdict, deque
+import math
 import os
 from pathlib import Path
 import queue
@@ -10,20 +11,46 @@ import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from .core import Settings
+from .core import FullAcquisitionParameters, Settings
+from .full_parameter_dialog import (FullParameterDialog, Tooltip, parameter_summary,
+                                    needs_exposure_confirmation, parameter_error)
 from .worker import DemoWorker, SerialWorker
 from .i18n import MODE_LABELS, VIEW_LABELS, mode_label, mode_value, power_label, state_label, view_value
 
 
 COLORS = {0: "#626b75", 1: "#bd3e4a", 2: "#168575", 3: "#7957a4"}
 LABELS = {0: "LED 关闭", 1: "660 nm", 2: "770 nm", 3: "850 nm"}
+PLOT_WINDOW_SECONDS = 12
 SAFETY = (
     "本软件仅用于实验性原始信号采集。本软件和板卡尚未通过医疗用途或人体接触安全资格验证。\n\n"
     "操作人员须独立确认绝缘外壳、电气隔离、光学与温升暴露限值，以及皮肤接触安全。"
     "软件无法验证这些条件。请勿直视 LED，请勿在破损皮肤上使用，请勿用于诊断。\n\n"
-    "电流设置固定，单次采集最长 60 秒，不会自动续采。软件不计算血氧、HbO/HbR 或其他临床结果。"
+    "电流参数受限于芯片档位与组合校验，不代表已验证安全；数据窗口最长60秒。"
+    "启动同步等待另计，最多约32.1秒，供电总时长会更长；不会自动续采。"
+    "软件不计算血氧、HbO/HbR 或其他临床结果。"
     "是否继续原始信号采集？"
 )
+
+
+def history_capacity(output_rate_hz):
+    return math.ceil(output_rate_hz * PLOT_WINDOW_SECONDS) + 2
+
+
+def display_points(points, xmin, xmax, pixels):
+    # Display only: preserve original points/extrema; never reduce worker or file data.
+    pixels = max(1, int(pixels))
+    if len(points) <= 2 * pixels + 2: return points
+    buckets = {}
+    scale = pixels / max(xmax - xmin, 1e-12)
+    for index, (x, y) in enumerate(points):
+        bucket = min(pixels - 1, max(0, int((x - xmin) * scale)))
+        low, high = buckets.get(bucket, (index, index))
+        if y < points[low][1]: low = index
+        if y > points[high][1]: high = index
+        buckets[bucket] = low, high
+    selected = {0, len(points) - 1}
+    for low, high in buckets.values(): selected.update((low, high))
+    return [points[index] for index in sorted(selected)]
 
 
 class TracePlot(tk.Canvas):
@@ -31,9 +58,13 @@ class TracePlot(tk.Canvas):
         super().__init__(parent, background="#ffffff", highlightthickness=1,
                          highlightbackground="#d7dce0", height=205)
         self.channel = channel
-        self.data = defaultdict(lambda: deque(maxlen=1500))
+        self.configure_history(25)
         self.view_led = None
         self.bind("<Configure>", lambda _: self.draw())
+
+    def configure_history(self, output_rate_hz):
+        capacity = history_capacity(output_rate_hz)
+        self.data = defaultdict(lambda: deque(maxlen=capacity))
 
     def reset(self): self.data.clear(); self.draw()
     def add(self, sample): self.data[sample.led].append((sample.elapsed_ms / 1000, sample.value))
@@ -48,25 +79,26 @@ class TracePlot(tk.Canvas):
         self.create_text(right, 15, anchor="e", text="原始 ADC 码值", fill="#626b75", font=("Segoe UI", 9))
         if selected:
             xmax = max(points[-1][0] for points in selected.values())
-            xmin = max(0, xmax - 12)
+            xmin = max(0, xmax - PLOT_WINDOW_SECONDS)
             visible = {led: [(x, y) for x, y in points if x >= xmin] for led, points in selected.items()}
             values = [y for points in visible.values() for _, y in points]
             low, high = min(values), max(values)
             padding = max(3, (high - low) * .12); low -= padding; high += padding
         else:
-            xmin, xmax, low, high, visible = 0, 12, 0, 100, {}
+            xmin, xmax, low, high, visible = 0, PLOT_WINDOW_SECONDS, 0, 100, {}
         xmax = max(xmin + 1, xmax)
-        for tick in range(5):
-            y = top + (bottom - top) * tick / 4
+        y_intervals = 2 if height < 150 else 4
+        for tick in range(y_intervals + 1):
+            y = top + (bottom - top) * tick / y_intervals
             self.create_line(left, y, right, y, fill="#edf0f2")
-            self.create_text(left - 8, y, anchor="e", text=f"{high-(high-low)*tick/4:.0f}", fill="#626b75", font=("Segoe UI", 8))
+            self.create_text(left - 8, y, anchor="e", text=f"{high-(high-low)*tick/y_intervals:.0f}", fill="#626b75", font=("Segoe UI", 8))
         for tick in range(5):
             x = left + (right - left) * tick / 4
             self.create_text(x, bottom + 13, text=f"{xmin+(xmax-xmin)*tick/4:.1f}", fill="#626b75", font=("Segoe UI", 8))
         self.create_text((left + right) / 2, height - 3, anchor="s", text="FIFO 读取时间（秒）", fill="#626b75", font=("Segoe UI", 8))
         for led, points in visible.items():
             coordinates = []
-            for x, y in points:
+            for x, y in display_points(points, xmin, xmax, right - left):
                 coordinates.extend((left + (x-xmin)/(xmax-xmin)*(right-left),
                                     bottom - (y-low)/(high-low)*(bottom-top)))
             if len(coordinates) >= 4: self.create_line(*coordinates, fill=COLORS[led], width=1.6)
@@ -78,8 +110,9 @@ class Application:
         self.events = queue.Queue()
         self.worker = DemoWorker(self.events) if args.demo else SerialWorker(self.events)
         self.connected = False; self.busy = False; self.closing = False
-        self.samples = defaultdict(lambda: deque(maxlen=1500))
+        self.samples = defaultdict(lambda: deque(maxlen=history_capacity(25)))
         self.total_rows = 0
+        self.parameters = FullAcquisitionParameters()
         self.mode = tk.StringVar(value=mode_label("wear"))
         self.seconds = tk.StringVar(value=str(args.seconds))
         self.view = tk.StringVar(value=VIEW_LABELS[0])
@@ -115,22 +148,26 @@ class Application:
         style.configure("TFrame", background="#f3f5f6")
         style.configure("TLabel", background="#f3f5f6", foreground="#24313a", font=("Segoe UI", 10))
         style.configure("TButton", padding=(11, 6), font=("Segoe UI", 9))
-        outer = ttk.Frame(self.root, padding=14); outer.pack(fill="both", expand=True)
+        outer = ttk.Frame(self.root, padding=12); outer.pack(fill="both", expand=True)
         header = ttk.Frame(outer); header.pack(fill="x")
         ttk.Label(header, text="MAX86141", font=("Segoe UI", 17, "bold")).pack(side="left")
         ttk.Label(header, text="原始数据 / 实验用途" + (" / 模拟数据" if self.args.demo else ""),
                   foreground="#965711").pack(side="left", padx=16)
         self.connect_button = ttk.Button(header, text="连接 C8", width=9, command=self.connect)
         self.connect_button.pack(side="right")
-        ttk.Label(outer, textvariable=self.device, foreground="#626b75").pack(anchor="w", pady=(5, 12))
+        ttk.Label(outer, textvariable=self.device, foreground="#626b75").pack(anchor="w", pady=(4, 4))
         toolbar = ttk.Frame(outer); toolbar.pack(fill="x")
         ttk.Label(toolbar, text="采集模式").pack(side="left")
         self.mode_box = ttk.Combobox(toolbar, textvariable=self.mode, values=MODE_LABELS,
                                      width=17, state="readonly")
         self.mode_box.pack(side="left", padx=(6, 12))
+        self.mode_box.bind("<<ComboboxSelected>>", lambda _: self.update_parameter_summary())
         ttk.Label(toolbar, text="时长（秒）").pack(side="left")
         self.duration = ttk.Spinbox(toolbar, from_=1, to=60, textvariable=self.seconds, width=4)
         self.duration.pack(side="left", padx=(6, 12))
+        self.parameter_button = ttk.Button(toolbar, text="\u2699", width=3, command=self.edit_parameters)
+        self.parameter_button.pack(side="left", padx=(0, 10))
+        Tooltip(self.parameter_button, "采集参数")
         ttk.Label(toolbar, text="显示波长").pack(side="left")
         view = ttk.Combobox(toolbar, textvariable=self.view, values=VIEW_LABELS,
                             width=9, state="readonly")
@@ -139,17 +176,22 @@ class Application:
         self.stop_button.pack(side="right")
         self.start_button = ttk.Button(toolbar, text="开始", width=6, command=self.start, state="disabled")
         self.start_button.pack(side="right", padx=8)
+        self.parameter_text = ttk.Label(outer, text="", foreground="#626b75", wraplength=1000)
+        self.parameter_text.pack(anchor="w", pady=(7, 0))
+        self.parameter_text.bind("<Configure>", lambda event: self.parameter_text.configure(
+            wraplength=max(300, outer.winfo_width()-8)))
+        self.update_parameter_summary()
         safety = ttk.Checkbutton(outer, text="我已阅读并接受实验用途安全须知", variable=self.ack,
                                  command=self.buttons)
-        safety.pack(anchor="w", pady=(10, 6))
-        status = ttk.Frame(outer); status.pack(fill="x", pady=(0, 8))
+        safety.pack(anchor="w", pady=(6, 4))
+        status = ttk.Frame(outer); status.pack(fill="x", pady=(0, 4))
         ttk.Label(status, textvariable=self.state, font=("Segoe UI", 10, "bold")).pack(side="left")
         ttk.Label(status, textvariable=self.count, foreground="#626b75").pack(side="left", padx=18)
         self.power_label = ttk.Label(status, textvariable=self.power, foreground="#a13232")
         self.power_label.pack(side="right")
         self.progress = ttk.Progressbar(outer, maximum=60)
-        self.progress.pack(fill="x", pady=(0, 9))
-        legend = ttk.Frame(outer); legend.pack(fill="x", pady=(0, 6))
+        self.progress.pack(fill="x", pady=(0, 6))
+        legend = ttk.Frame(outer); legend.pack(fill="x", pady=(0, 4))
         for led in (1, 2, 3): ttk.Label(legend, text="--- " + LABELS[led], foreground=COLORS[led]).pack(side="left", padx=(0, 20))
         footer = ttk.Frame(outer)
         footer.pack(side="bottom", fill="x")
@@ -163,10 +205,11 @@ class Application:
         path_label = ttk.Label(footer, textvariable=self.path, foreground="#626b75", wraplength=1000)
         path_label.pack(anchor="w", pady=5)
         footer.bind("<Configure>", lambda event: path_label.configure(wraplength=max(300, event.width)))
-        ttk.Label(footer, text="设备原始日志", foreground="#626b75").pack(anchor="w", pady=(0, 3))
-        self.log = tk.Text(footer, height=4, background="#ffffff", foreground="#46525b", relief="solid",
+        self.log_button = ttk.Button(footer, text="原始日志", command=self.show_device_log)
+        self.log_button.pack(anchor="w", pady=(0, 3))
+        self.log = tk.Text(footer, height=3, background="#ffffff", foreground="#46525b", relief="solid",
                            borderwidth=1, font=("Consolas", 9), state="disabled")
-        self.log.pack(fill="x")
+        self.log_window = self.log_view = None
         plot_area = ttk.Frame(outer)
         plot_area.pack(fill="both", expand=True, pady=(0, 8))
         plot_area.columnconfigure(0, weight=1)
@@ -174,25 +217,51 @@ class Application:
         for row, plot in enumerate(self.plots):
             plot_area.rowconfigure(row, weight=1, uniform="plots")
             plot.grid(row=row, column=0, sticky="nsew", pady=(0, 6) if row == 0 else 0)
+            Tooltip(plot, "显示最近12秒；高采样率按屏幕像素保留极值绘图，原始数据文件不变。")
 
     def buttons(self):
         self.start_button.configure(state="normal" if self.connected and not self.busy and self.ack.get() and not self.closing else "disabled")
         self.stop_button.configure(state="normal" if self.busy else "disabled")
         self.connect_button.configure(text="断开连接" if self.connected else "连接 C8",
                                       state="disabled" if self.busy or self.closing else "normal")
-        self.mode_box.configure(state="disabled" if self.busy else "readonly")
-        self.duration.configure(state="disabled" if self.busy else "normal")
+        self.mode_box.configure(state="disabled" if self.busy or self.closing else "readonly")
+        self.duration.configure(state="disabled" if self.busy or self.closing else "normal")
+        self.parameter_button.configure(state="disabled" if self.busy or self.closing else "normal")
+
+    def update_parameter_summary(self):
+        try:
+            settings = Settings(mode_value(self.mode.get()), 1, parameters=self.parameters)
+            text = parameter_summary(settings.applied_parameters)
+        except ValueError as exc:
+            text = '参数组合无效：' + parameter_error(exc)
+        self.parameter_text.configure(text=text)
+
+    def edit_parameters(self):
+        if self.busy or self.closing: return
+        dialog = FullParameterDialog(self.root, self.parameters, mode_value(self.mode.get()))
+        self.root.wait_window(dialog)
+        if dialog.result is not None:
+            self.parameters = dialog.result
+            self.update_parameter_summary()
 
     def connect(self): self.worker.submit("disconnect" if self.connected else "connect")
 
     def start(self, safety_prompt=True):
         if not self.connected or self.busy or not self.ack.get(): return
-        try: settings = Settings(mode_value(self.mode.get()), int(self.seconds.get()))
-        except ValueError:
-            messagebox.showerror("采集设置错误", "请选择有效的采集模式，时长必须为 1 至 60 秒。")
+        try: settings = Settings(mode_value(self.mode.get()), int(self.seconds.get()), parameters=self.parameters)
+        except ValueError as exc:
+            messagebox.showerror("采集设置错误", parameter_error(exc))
             return
         if safety_prompt and not self.args.demo and not messagebox.askokcancel("实验用途安全须知", SAFETY): return
-        for plot in self.plots: plot.reset()
+        if not self.args.demo and needs_exposure_confirmation(settings.applied_parameters, settings.mode):
+            if not messagebox.askokcancel("高暴露工程配置", "当前名义峰值电流或脉冲暴露高于原默认配置。\n\n"
+                    "请确认传感器已离开人体，仅在离体工程测试中使用，并独立核对LED额定值、供电、光学与温升限制。"
+                    "软件未验证实际电流、光功率或温度。\n\n确认当前为离体工程配置并继续？"): return
+        capacity = history_capacity(settings.output_rate_hz)
+        self.samples = defaultdict(lambda: deque(maxlen=capacity))
+        for plot in self.plots:
+            plot.configure_history(settings.output_rate_hz)
+            plot.reset()
         self.samples.clear(); self.total_rows = 0; self.count.set("0 行"); self.path.set("")
         self.progress.configure(maximum=settings.seconds); self.progress["value"] = 0
         self.busy = True; self.state.set(state_label("STARTING")); self.buttons()
@@ -241,9 +310,30 @@ class Application:
         self.buttons(); self.root.after(75, self.poll)
 
     def add_log(self, text):
-        self.log.configure(state="normal"); self.log.insert("end", text + "\n")
-        if int(self.log.index("end-1c").split(".")[0]) > 160: self.log.delete("1.0", "80.0")
-        self.log.see("end"); self.log.configure(state="disabled")
+        for widget in (self.log, self.log_view):
+            if widget is None: continue
+            widget.configure(state="normal"); widget.insert("end", text + "\n")
+            if int(widget.index("end-1c").split(".")[0]) > 160: widget.delete("1.0", "80.0")
+            widget.see("end"); widget.configure(state="disabled")
+
+    def show_device_log(self):
+        if self.log_window is not None:
+            self.log_window.lift(); return
+        window = tk.Toplevel(self.root); self.log_window = window
+        window.title("设备原始日志"); window.geometry("850x320")
+        window.rowconfigure(0, weight=1); window.columnconfigure(0, weight=1)
+        self.log_view = tk.Text(window, wrap="none", font=("Consolas", 9), state="normal")
+        self.log_view.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(window, command=self.log_view.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        horizontal = ttk.Scrollbar(window, orient="horizontal", command=self.log_view.xview)
+        horizontal.grid(row=1, column=0, sticky="ew")
+        self.log_view.configure(yscrollcommand=scroll.set, xscrollcommand=horizontal.set)
+        self.log_view.insert("end", self.log.get("1.0", "end-1c")); self.log_view.configure(state="disabled")
+        def close_log():
+            self.log_window = self.log_view = None
+            window.destroy()
+        window.protocol("WM_DELETE_WINDOW", close_log)
 
     def browse(self):
         folder = filedialog.askdirectory(title="选择采集数据输出目录", initialdir=self.output.get())

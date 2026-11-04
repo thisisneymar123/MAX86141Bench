@@ -72,6 +72,7 @@ struct OpticalAssessment {
 // An unsupported PPG channel returns 0 (not a valid slot-1 tag).
 uint8_t expectedTag(uint8_t ppgChannel);
 CaptureAssessment assessCapture(const CaptureStats& capture);
+CaptureAssessment assessCapture(const CaptureStats& capture, uint32_t minimumSamples);
 OpticalAssessment assessOptical(const CaptureStats& dark1, const CaptureStats& reflected,
                                 const CaptureStats& dark2);
 

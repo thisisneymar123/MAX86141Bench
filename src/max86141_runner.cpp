@@ -136,6 +136,8 @@ bool Max86141Runner::finishShutdown(Print &out, ShutdownVerification verificatio
     }
     streaming_ = false;
     wearSyncPending_ = false;
+    fullSync_ = FullFrameSync{};
+    fullSyncStart_ = 0;
     activeLed_ = 0;
     if (!transportStarted_) return true;
     if (verification == ShutdownVerification::RequestOnly) {
@@ -583,12 +585,17 @@ bool Max86141Runner::probe(Print &out) {
     return true;
 }
 
-bool Max86141Runner::configureLed(uint8_t led, Print &out, int8_t benchProfile) {
+bool Max86141Runner::configureLed(uint8_t led, Print &out, int8_t benchProfile,
+                                const AcquisitionParameters *parameters,
+                                const FullAcquisitionParameters *full) {
+    if (full && !full->valid(led)) return fail(full->validationError(led), out);
     if (!safetyOk(out)) return false;
     if (!finishShutdown(out)) return false;
     if (!probePassed_) return fail("successful probe required", out);
     if (led > 4) return fail("invalid acquisition mode", out);
     activeBenchProfile_ = benchProfile;
+    fullMode_ = full != nullptr;
+    if (full) fullParameters_ = full->applied(led);
     resetAnalogStatus();
     if (!pollAnalogStatus(out)) return false;
     const bool dark = led == 0;
@@ -629,6 +636,38 @@ bool Max86141Runner::configureLed(uint8_t led, Print &out, int8_t benchProfile) 
     } else {
         config.sequence[0] = dark ? LedSequence::Led1 : static_cast<LedSequence>(led);
         if (!dark) config.ledCurrent[led - 1] = LED_PA;
+    }
+    if (parameters) {
+        const AcquisitionParameters applied = parameters->applied(led);
+        config.addOffset = applied.addOffset != 0;
+        config.ppg1Range = static_cast<AdcRange>(applied.adc1);
+        config.ppg2Range = static_cast<AdcRange>(applied.adc2);
+        config.integrationTime = static_cast<IntegrationTime>(applied.tint);
+        for (uint8_t i = 0; i < 3; ++i) {
+            config.ledCurrent[i] = applied.pa[i];
+            config.ledRange[i] = applied.ledRangeMa == 62 ? LedRange::Milliamp62 : LedRange::Milliamp31;
+        }
+    }
+    if (full) {
+        const FullAcquisitionParameters &p = fullParameters_;
+        config.lowPower = p.lowPower();
+        config.alcDisabled = p.alcDisabled();
+        config.addOffset = p.addOffset();
+        config.ppg1Range = static_cast<AdcRange>(p.data[6]);
+        config.ppg2Range = static_cast<AdcRange>(p.data[7]);
+        config.integrationTime = static_cast<IntegrationTime>(p.data[8]);
+        config.sampleRate = static_cast<SampleRate>(p.data[9]);
+        config.averaging = static_cast<SampleAverage>(p.data[10]);
+        config.ledSettling = static_cast<LedSettling>(p.data[11]);
+        config.pd1Bias = static_cast<PhotodiodeBias>(p.data[12]);
+        config.pd2Bias = static_cast<PhotodiodeBias>(p.data[13]);
+        config.digitalFilter = p.filterFdm() ? DigitalFilter::FDM : DigitalFilter::CDM;
+        config.burstEnabled = p.burstEnabled();
+        config.burstRate = static_cast<BurstRate>(p.data[15]);
+        for (uint8_t i=0; i<3; ++i) {
+            config.ledCurrent[i] = p.data[3+i];
+            config.ledRange[i] = static_cast<LedRange>(p.data[i]);
+        }
     }
     if (!check(device_.configure(config, true), out)) {
         resetConfigurationPassed_ = false;
@@ -701,6 +740,93 @@ bool Max86141Runner::printBenchConfiguration(Print &out) {
     return pollAnalogStatus(out);
 }
 
+bool Max86141Runner::printAcquisitionLine(Print &out, const char *format, ...) {
+    if (!safetyOk(out)) return false;
+    char line[64];
+    va_list args;
+    va_start(args, format);
+    const int length = vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+    if (length <= 0 || length >= static_cast<int>(sizeof(line)))
+        return fail("invalid acquisition metadata length", out);
+    const int available = out.availableForWrite();
+    if (available < length) {
+        notifyFailure("runner_output_capacity", "acq_metadata", "serial output backpressure",
+                      available, static_cast<size_t>(length), 0);
+        return fail("serial output backpressure", out);
+    }
+    const size_t written = out.write(reinterpret_cast<const uint8_t *>(line), length);
+    if (written != static_cast<size_t>(length)) {
+        notifyFailure("runner_output_write", "acq_metadata", "serial output backpressure",
+                      available, static_cast<size_t>(length), written);
+        return fail("serial output backpressure", out);
+    }
+    delay(2);
+    return true;
+}
+
+bool Max86141Runner::printAcquisitionConfiguration(uint8_t mode, const AcquisitionParameters &parameters,
+                                                  Print &out) {
+    const AcquisitionParameters applied = parameters.applied(mode);
+    const uint8_t ppg1 = (applied.addOffset ? 0x40 : 0) |
+                         applied.adc2 << 4 | applied.adc1 << 2 | applied.tint;
+    const struct { uint8_t address, expected; } critical[] = {
+        {REG_INTERRUPT_ENABLE_1, 0x2A}, {REG_INTERRUPT_ENABLE_2, 0x00},
+        {REG_FIFO_CONFIG_1, 0x10}, {REG_FIFO_CONFIG_2, 0x00},
+        {REG_SYSTEM_CONTROL, 0x04}, {REG_PPG_SYNC_CONTROL, 0x00},
+        {REG_PPG_CONFIG_1, ppg1}, {REG_PPG_CONFIG_2, 0x00},
+        {REG_PPG_CONFIG_3, 0xC0}, {REG_PHOTODIODE_BIAS, 0x11},
+        {REG_LED_SEQUENCE_1, static_cast<uint8_t>(mode == 4 ? 0x21 : mode == 0 ? 1 : mode)},
+        {REG_LED_SEQUENCE_2, static_cast<uint8_t>(mode == 4 ? 3 : 0)},
+        {REG_LED_SEQUENCE_3, 0x00},
+        {REG_LED1_PA, applied.pa[0]}, {REG_LED2_PA, applied.pa[1]}, {REG_LED3_PA, applied.pa[2]},
+        {REG_LED4_PA, 0x00}, {REG_LED5_PA, 0x00}, {REG_LED6_PA, 0x00},
+        {REG_LED_PILOT_PA, 0x00},
+        {REG_LED_RANGE_1, static_cast<uint8_t>(applied.ledRangeMa == 62 ? 0x15 : 0)},
+        {REG_LED_RANGE_2, 0x00}
+    };
+    uint8_t actual[sizeof(critical) / sizeof(critical[0])] = {};
+    // Capture every fresh readback before claiming a verified applied profile.
+    for (size_t i = 0; i < sizeof(critical) / sizeof(critical[0]); ++i) {
+        if (!safetyOk(out) || !check(device_.readRegister(critical[i].address, actual[i]), out)) return false;
+        if (actual[i] != critical[i].expected) return fail("acquisition critical register mismatch", out);
+    }
+    if (!printAcquisitionLine(out, "ACQ_CONFIG protocol=1 mode=%u sps=25 avg=1 slots=%u\n",
+                              mode, mode == 4 ? 3 : 1) ||
+        !printAcquisitionLine(out, "ACQ_CONFIG range_mA=%u pa=%u,%u,%u adc=%u,%u tint=%u\n",
+                              applied.ledRangeMa, applied.pa[0], applied.pa[1], applied.pa[2],
+                              applied.adc1, applied.adc2, applied.tint) ||
+        !printAcquisitionLine(out, "ACQ_CONFIG alc=on offset_counts=%u verified=yes\n",
+                              applied.addOffset ? 8192 : 0)) return false;
+    for (size_t i = 0; i < sizeof(critical) / sizeof(critical[0]); ++i)
+        if (!printAcquisitionLine(out, "ACQ_REG addr=0x%02X value=0x%02X\n", critical[i].address, actual[i]))
+            return false;
+    return pollAnalogStatus(out);
+}
+
+bool Max86141Runner::printFullConfiguration(uint8_t mode, const FullAcquisitionParameters &parameters,
+                                           Print &out) {
+    const FullAcquisitionParameters applied = parameters.applied(mode);
+    static const uint8_t addresses[] = {0x02,0x03,0x09,0x0A,0x0D,0x10,0x11,0x12,0x13,
+        0x15,0x20,0x21,0x22,0x23,0x24,0x25,0x26,0x27,0x28,0x29,0x2A,0x2B};
+    uint8_t actual[sizeof(addresses)] = {};
+    for (uint8_t i=0; i<sizeof(addresses); ++i) {
+        if (!safetyOk(out) || !check(device_.readRegister(addresses[i],actual[i]),out)) return false;
+        if (actual[i] != applied.expectedRegister(addresses[i],mode))
+            return fail("full acquisition critical register mismatch",out);
+    }
+    char hex[33]; applied.toHex(hex);
+    if (!printAcquisitionLine(out,"FULL_CONFIG protocol=2 mode=%u\n",mode) ||
+        !printAcquisitionLine(out,"FULL_CONFIG data=%s\n",hex) ||
+        !printAcquisitionLine(out,"FULL_CONFIG rate_num=%lu rate_den=%lu offset=%u\n",
+            static_cast<unsigned long>(applied.rateNumerator()),
+            static_cast<unsigned long>(applied.rateDenominator()),applied.offsetCounts()) ||
+        !printAcquisitionLine(out,"FULL_CONFIG verified=yes\n")) return false;
+    for (uint8_t i=0; i<sizeof(addresses); ++i)
+        if (!printAcquisitionLine(out,"FULL_REG addr=0x%02X value=0x%02X\n",addresses[i],actual[i])) return false;
+    return pollAnalogStatus(out);
+}
+
 bool Max86141Runner::printHeader(Print &out) {
     static const char header[] = "elapsed_ms,led,wavelength_nm,tag,ppg,value\n";
     const int available = out.availableForWrite();
@@ -732,12 +858,48 @@ bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
         return fail(MAX86141::statusString(status), out);
     }
     for (uint16_t i = 0; i < result.read; ++i) {
+        if (fullMode_ && emit && diagnosticAcquisitionStarted_) {
+            const uint32_t elapsed = millis() - acquisitionStart_;
+            // The requested window controls frame starts. Only a frame already
+            // started before its endpoint may finish within the bounded tail.
+            if (atFrameBoundary() && elapsed >= streamDuration_) break;
+            if (elapsed > streamDuration_ + fullParameters_.endpointGraceMs()) {
+                ++stats.invalidTagCount;
+                stats.acquisitionError = true;
+                return fail("full frame endpoint timeout",out);
+            }
+        }
         const uint8_t tag = static_cast<uint8_t>(items_[i].tag);
         const bool wear = activeLed_ == 4;
         // Rev5 Tables3/5: two simultaneous PPG results per sequential exposure.
         static const uint8_t wearTags[] = {0x01, 0x07, 0x02, 0x08, 0x03, 0x09};
         uint8_t wearIndex = 6;
-        if (wear) {
+        if (fullMode_) {
+            uint8_t index = 6;
+            if (wear) {
+                for (uint8_t j=0; j<6; ++j) if (tag == wearTags[j]) index=j;
+            } else index = tag == expectedTag(1) ? 0 : tag == expectedTag(2) ? 1 : 6;
+            if (index == 6) {
+                ++stats.invalidTagCount;
+                return fail("unexpected full FIFO tag",out);
+            }
+            // Settling rows are not evidence and may start anywhere in a cycle.
+            // A fresh post-flush synchronizer below bounds prefix loss to <1 frame.
+            if (!emit) continue;
+            if (fullSync_.pending()) {
+                const FullFrameSync::Result sync = fullSync_.consume(index);
+                if (sync == FullFrameSync::Error) {
+                    ++stats.invalidTagCount;
+                    return fail("unexpected full synchronization order",out);
+                }
+                if (sync == FullFrameSync::Discard) continue;
+                nextWearWord_=0; nextChannel_=1;
+                acquisitionStart_=millis(); diagnosticAcquisitionStarted_=true;
+                lastStatus_="stream acquiring";
+                if (!printAcquisitionLine(out,"FULL_SYNC discarded=%u\n",fullSync_.discarded()) ||
+                    !printHeader(out)) { stats.acquisitionError=true; return false; }
+            }
+        } else if (wear) {
             for (uint8_t index = 0; index < 6; ++index)
                 if (tag == wearTags[index]) wearIndex = index;
             if (wearIndex == 6) {
@@ -814,6 +976,7 @@ bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
 }
 
 bool Max86141Runner::finishAcquisition(CaptureStats &stats, Print &out) {
+    const uint8_t mode = activeLed_;
     if (nextChannel_ != 1) ++stats.invalidTagCount;
     if (activeLed_ == 4 && nextWearWord_ != 0) ++stats.invalidTagCount;
     const bool shutdownOk = finishShutdown(out);
@@ -822,7 +985,14 @@ bool Max86141Runner::finishAcquisition(CaptureStats &stats, Print &out) {
         stats.acquisitionError = true;
         return fail(analogReadFailed_ ? "AFE status read failed" : "AFE analog alarm", out);
     }
-    const CaptureAssessment assessment = assessCapture(stats);
+    if (fullMode_) {
+        const uint16_t seconds = streamDuration_ / 1000;
+        if (!fullParameters_.frameCountValid(mode,seconds,stats.ppg1.count,stats.ppg2.count)) {
+            stats.acquisitionError = true;
+            return fail("full acquisition frame count outside clock tolerance",out);
+        }
+    }
+    const CaptureAssessment assessment = fullMode_ ? assessCapture(stats,1) : assessCapture(stats);
     if (assessment.result == AssessmentResult::FAIL) return fail("FIFO/capture assessment", out);
     lastSucceeded_ = true;
     lastStatus_ = assessment.result == AssessmentResult::WARN ? "WARN capture rails" : "PASS capture";
@@ -861,15 +1031,21 @@ bool Max86141Runner::startStream(uint8_t led, uint16_t seconds, Print &out) {
     return startConfiguredStream(led, seconds, out);
 }
 
-bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print &out, int8_t benchProfile) {
+bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print &out, int8_t benchProfile,
+                                         const AcquisitionParameters *parameters,
+                                         const FullAcquisitionParameters *full) {
     lastSucceeded_ = false;
     if (seconds < 1 || seconds > 60) return fail("stream duration must be 1..60 seconds", out);
+    fullSync_ = FullFrameSync{};
+    fullSyncStart_ = 0;
     resetDiagnosticCounters();
     diagnosticLed_ = led;
     streamDuration_ = static_cast<uint32_t>(seconds) * 1000;
-    if (!configureLed(led, out, benchProfile)) return false;
+    if (!configureLed(led, out, benchProfile, parameters, full)) return false;
     if (benchProfile >= 0 && !printBenchConfiguration(out)) return false;
-    if (led == 0) {
+    if (parameters && !printAcquisitionConfiguration(led, *parameters, out)) return false;
+    if (full && !printFullConfiguration(led, *full, out)) return false;
+    if (led == 0 && !parameters && !full) {
         out.println("DARK_CONFIG mode=led_off alc=on offset_counts=8192");
         delay(2);
         out.println("DARK_CONFIG led1_6_pa=0 pilot_pa=0 verified=yes");
@@ -877,7 +1053,7 @@ bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print 
         out.println("DARK_CONFIG range_nA=16384 sps=25 tint_us=117.3");
         delay(2);
     }
-    if (led == 4 && benchProfile < 0) {
+    if (led == 4 && benchProfile < 0 && !parameters && !full) {
         out.println("WEAR_CONFIG protocol=1 sps=25 ppg=2 slots=3 offset_counts=0");
         delay(2);
         out.println("WEAR_CONFIG leds=1,2,3 pa=8 range_mA=31 verified=yes");
@@ -890,7 +1066,7 @@ bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print 
     streamSettling_ = true;
     streaming_ = true;
     lastStatus_ = "stream settling";
-    if (led != 4 && !printHeader(out)) return false;
+    if (led != 4 && !full && !printHeader(out)) return false;
     return true;
 }
 
@@ -908,6 +1084,28 @@ bool Max86141Runner::startBenchStream(BenchProfile profile, uint16_t seconds, Pr
     return startConfiguredStream(4, seconds, out, static_cast<int8_t>(profile));
 }
 
+bool Max86141Runner::startAcquisition(uint8_t mode, uint16_t seconds,
+                                    const AcquisitionParameters &parameters, Print &out) {
+    if (streaming_ || mode > 4 || seconds < 1 || seconds > 60 || !parameters.valid()) {
+        lastSucceeded_ = false;
+        lastStatus_ = "invalid or busy acquisition request";
+        out.println("FAIL invalid or busy acquisition request");
+        return false;
+    }
+    return startConfiguredStream(mode, seconds, out, -1, &parameters);
+}
+
+bool Max86141Runner::startFullAcquisition(uint8_t mode, uint16_t seconds,
+                                        const FullAcquisitionParameters &parameters, Print &out) {
+    if (streaming_ || mode > 4 || seconds < 1 || seconds > 60 || !parameters.valid(mode)) {
+        lastSucceeded_=false;
+        lastStatus_="invalid or busy full acquisition request";
+        out.println("FAIL invalid or busy full acquisition request");
+        return false;
+    }
+    return startConfiguredStream(mode,seconds,out,-1,nullptr,&parameters);
+}
+
 void Max86141Runner::pollStream(Print &out) {
     if (!streaming_) return;
     const uint32_t now = millis();
@@ -917,7 +1115,12 @@ void Max86141Runner::pollStream(Print &out) {
         nextWearWord_ = 0;
         streamSettling_ = false;
         lastPoll_ = now;
-        if (activeLed_ == 4) {
+        if (fullMode_) {
+            fullSync_.reset(activeLed_ == 4 ? 6 : 2);
+            fullSyncStart_=now;
+            wearSyncPending_=false;
+            lastStatus_="full synchronizing";
+        } else if (activeLed_ == 4) {
             // FLUSH_FIFO resets pointers, not necessarily the active LED exposure.
             wearSyncPending_ = true;
             wearSyncExpected_ = 6;
@@ -930,9 +1133,11 @@ void Max86141Runner::pollStream(Print &out) {
             lastStatus_ = "stream acquiring";
         }
     }
-    if (wearSyncPending_) {
-        if (now - wearSyncStart_ >= 100) {
-            fail("wear frame synchronization timeout", out);
+    if (!streamSettling_ && ((fullMode_ && fullSync_.pending()) || wearSyncPending_)) {
+        const uint32_t timeout = fullMode_ ? fullParameters_.syncTimeoutMs() : 100;
+        const uint32_t start = fullMode_ ? fullSyncStart_ : wearSyncStart_;
+        if (now - start >= timeout) {
+            fail(fullMode_ ? "full frame synchronization timeout" : "wear frame synchronization timeout", out);
             return;
         }
         if (now - lastPoll_ >= POLL_MS) {
@@ -942,6 +1147,20 @@ void Max86141Runner::pollStream(Print &out) {
         return;
     }
     if (!streamSettling_ && now - acquisitionStart_ >= streamDuration_) {
+        if (fullMode_) {
+            if (atFrameBoundary()) {
+                finishAcquisition(streamStats_,out);
+            } else if (now - acquisitionStart_ > streamDuration_ + fullParameters_.endpointGraceMs()) {
+                ++streamStats_.invalidTagCount;
+                streamStats_.acquisitionError=true;
+                fail("full frame endpoint timeout",out);
+            } else if (now - lastPoll_ >= POLL_MS) {
+                lastPoll_=now;
+                if (!readSamples(streamStats_,out,true)) return;
+                if (atFrameBoundary()) finishAcquisition(streamStats_,out);
+            }
+            return;
+        }
         if (!readSamples(streamStats_, out, true)) return;
         finishAcquisition(streamStats_, out);
         return;
