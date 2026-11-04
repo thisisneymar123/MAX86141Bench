@@ -6,6 +6,9 @@
 #include <MAX86141.h>
 #include "test_logic.h"
 #include "stream_diagnostics.h"
+#include "acquisition_parameters.h"
+#include "full_acquisition_parameters.h"
+#include "full_frame_sync.h"
 
 class Max86141Runner {
  public:
@@ -42,6 +45,11 @@ class Max86141Runner {
     bool startDarkStream(uint16_t seconds, Print &out);
     bool startWearStream(uint16_t seconds, Print &out);
     bool startBenchStream(BenchProfile profile, uint16_t seconds, Print &out);
+    bool startAcquisition(uint8_t mode, uint16_t seconds,
+                          const AcquisitionParameters &parameters, Print &out);
+    bool startFullAcquisition(uint8_t mode, uint16_t seconds,
+                              const FullAcquisitionParameters &parameters, Print &out,
+                              bool dieTemperature = false);
     void printAnalogStatus(Print &out) const;
     void pollStream(Print &out);
     bool stop(Print &out);
@@ -70,17 +78,28 @@ class Max86141Runner {
     void requestShutdown();
     bool fail(const char *reason, Print &out);
     bool check(MAX86141Status status, Print &out);
-    bool configureLed(uint8_t led, Print &out, int8_t benchProfile = -1);
+    bool configureLed(uint8_t led, Print &out, int8_t benchProfile = -1,
+                      const AcquisitionParameters *parameters = nullptr,
+                      const FullAcquisitionParameters *full = nullptr);
     bool startConfiguredStream(uint8_t mode, uint16_t seconds, Print &out,
-                               int8_t benchProfile = -1);
+                               int8_t benchProfile = -1,
+                               const AcquisitionParameters *parameters = nullptr,
+                               const FullAcquisitionParameters *full = nullptr);
     bool printBenchConfiguration(Print &out);
+    bool printAcquisitionConfiguration(uint8_t mode, const AcquisitionParameters &parameters, Print &out);
+    bool printFullConfiguration(uint8_t mode, const FullAcquisitionParameters &parameters, Print &out);
+    bool printAcquisitionLine(Print &out, const char *format, ...);
     bool printBenchLine(Print &out, const char *format, ...);
     void resetAnalogStatus();
     bool cacheAnalogStatus();
     bool pollAnalogStatus(Print &out);
+    void pollTemperature(Print &out);
     bool readSamples(CaptureStats &stats, Print &out, bool emit);
     bool printHeader(Print &out);
     bool finishAcquisition(CaptureStats &stats, Print &out);
+    bool atFrameBoundary() const {
+        return nextChannel_ == 1 && (activeLed_ != 4 || nextWearWord_ == 0);
+    }
     void notifyFailure(const char *kind, const char *site, const char *detail,
                        int available = -1, size_t requested = 0, size_t written = 0);
     SPIClass spi_;
@@ -106,12 +125,20 @@ class Max86141Runner {
     uint32_t streamDuration_ = 0;
     uint32_t lastPoll_ = 0;
     bool streamSettling_ = false;
+    bool temperatureEnabled_ = false;
+    bool temperaturePending_ = false;
+    uint32_t temperatureStartElapsed_ = 0;
+    uint32_t nextTemperatureElapsed_ = 0;
     SafetyCheck safetyCheck_ = nullptr;
     FailureObserver failureObserver_ = nullptr;
     uint32_t txAcceptedRows_ = 0;
     uint8_t diagnosticLed_ = 0;
     bool diagnosticAcquisitionStarted_ = false;
     int8_t activeBenchProfile_ = -1;
+    bool fullMode_ = false;
+    FullAcquisitionParameters fullParameters_;
+    FullFrameSync fullSync_;
+    uint32_t fullSyncStart_ = 0;
     uint32_t analogRun_ = 0;
     uint32_t analogPolls_ = 0;
     uint32_t analogAlcOverflow_ = 0;

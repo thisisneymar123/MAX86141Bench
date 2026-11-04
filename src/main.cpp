@@ -362,6 +362,10 @@ void help() {
     console.println("rails defaults to 30 seconds; maximum 60 seconds; power measurement only, no SPI/LED configuration.");
     delay(2);
     console.println("bench <base|offset|pd2low> [seconds]: off-body capture, default 10, max 60.");
+    delay(2);
+    console.println("acq MODE SECONDS RANGE PA1 PA2 PA3 ADC1 ADC2 TINT OFFSET");
+    delay(2);
+    console.println("acq2 MODE SECONDS HEX32 [temp]");
 }
 
 void summary() {
@@ -572,6 +576,8 @@ const char *diagnosticCommandName(CommandType command) {
         case CommandType::DARK: return "dark";
         case CommandType::WEAR: return "wear";
         case CommandType::BENCH: return "bench";
+        case CommandType::ACQ: return "acq";
+        case CommandType::ACQ2: return "acq2";
         case CommandType::STATUS: return "status";
         case CommandType::STOP: return "stop";
         case CommandType::TEST: return "test";
@@ -601,6 +607,7 @@ void executeCommand() {
     if (busy && (command.type == CommandType::PROBE || command.type == CommandType::TEST ||
                  command.type == CommandType::STREAM || command.type == CommandType::DARK ||
                  command.type == CommandType::WEAR || command.type == CommandType::BENCH ||
+                 command.type == CommandType::ACQ || command.type == CommandType::ACQ2 ||
                  command.type == CommandType::CABLE ||
                  command.type == CommandType::RAILS || command.type == CommandType::IDCHECK)) {
         cancel("busy; issue a new command after shutdown");
@@ -624,6 +631,8 @@ void executeCommand() {
             runner.printAnalogStatus(console);
             delay(2);
             printStreamDiagnostics();
+            delay(2);
+            console.println("CAPABILITIES die_temp=1");
             summary();
             break;
         case CommandType::STOP:
@@ -679,6 +688,19 @@ void executeCommand() {
                 !runner.startBenchStream(static_cast<Max86141Runner::BenchProfile>(command.benchProfile),
                                          command.seconds, console))
                 cancel("bench start failed");
+            break;
+        case CommandType::ACQ:
+            diagnosticCommand = "acq";
+            if (!runner.ready() || !powerSafetyCheck(&console) ||
+                !runner.startAcquisition(command.led, command.seconds, command.acquisition, console))
+                cancel("acquisition start failed");
+            break;
+        case CommandType::ACQ2:
+            diagnosticCommand = "acq2";
+            if (!runner.ready() || !powerSafetyCheck(&console) ||
+                !runner.startFullAcquisition(command.led, command.seconds, command.fullAcquisition, console,
+                                             command.dieTemperature))
+                cancel("full acquisition start failed");
             break;
         default: cancel("invalid command"); break;
     }

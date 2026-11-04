@@ -33,6 +33,21 @@ bool readDuration(const char*& input, uint8_t& seconds) {
     return true;
 }
 
+bool readBoundedDecimal(const char*& input, uint8_t maximum, uint8_t& result) {
+    skipSpace(input);
+    if (*input < '0' || *input > '9') return false;
+    unsigned value = 0;
+    do {
+        const unsigned digit = static_cast<unsigned>(*input - '0');
+        if (digit > maximum || value > (maximum - digit) / 10U) return false;
+        value = value * 10U + digit;
+        ++input;
+    } while (*input >= '0' && *input <= '9');
+    if (*input && !isSpace(*input)) return false;
+    result = static_cast<uint8_t>(value);
+    return true;
+}
+
 }  // namespace
 
 ParsedCommand parseCommand(const char* input) {
@@ -63,9 +78,41 @@ ParsedCommand parseCommand(const char* input) {
     else if (strcmp(name, "dark") == 0) command.type = CommandType::DARK;
     else if (strcmp(name, "wear") == 0) command.type = CommandType::WEAR;
     else if (strcmp(name, "bench") == 0) command.type = CommandType::BENCH;
+    else if (strcmp(name, "acq") == 0) command.type = CommandType::ACQ;
+    else if (strcmp(name, "acq2") == 0) command.type = CommandType::ACQ2;
     else return invalid(ParseError::UNKNOWN_COMMAND);
 
-    if (command.type == CommandType::STREAM) {
+    if (command.type == CommandType::ACQ2) {
+        if (!readBoundedDecimal(input, 4, command.led) ||
+            !readBoundedDecimal(input, 60, command.seconds) || command.seconds == 0)
+            return invalid(ParseError::INVALID_ARGUMENTS);
+        skipSpace(input);
+        if (!FullAcquisitionParameters::fromHex(input, command.fullAcquisition) ||
+            (*input && !isSpace(*input)) || !command.fullAcquisition.valid(command.led))
+            return invalid(ParseError::INVALID_ARGUMENTS);
+        skipSpace(input);
+        if (strncmp(input, "temp", 4) == 0 && (!input[4] || isSpace(input[4]))) {
+            command.dieTemperature = true;
+            input += 4;
+            skipSpace(input);
+        }
+    }
+    else if (command.type == CommandType::ACQ) {
+        AcquisitionParameters &parameters = command.acquisition;
+        if (!readBoundedDecimal(input, 4, command.led) ||
+            !readBoundedDecimal(input, 60, command.seconds) || command.seconds == 0 ||
+            !readBoundedDecimal(input, 62, parameters.ledRangeMa) ||
+            !readBoundedDecimal(input, 8, parameters.pa[0]) ||
+            !readBoundedDecimal(input, 8, parameters.pa[1]) ||
+            !readBoundedDecimal(input, 8, parameters.pa[2]) ||
+            !readBoundedDecimal(input, 3, parameters.adc1) ||
+            !readBoundedDecimal(input, 3, parameters.adc2) ||
+            !readBoundedDecimal(input, 3, parameters.tint) ||
+            !readBoundedDecimal(input, 1, parameters.addOffset) || !parameters.valid())
+            return invalid(ParseError::INVALID_ARGUMENTS);
+        skipSpace(input);
+    }
+    else if (command.type == CommandType::STREAM) {
         if (*input < '1' || *input > '3') return invalid(ParseError::INVALID_ARGUMENTS);
         command.led = static_cast<uint8_t>(*input++ - '0');
         if (*input && !isSpace(*input)) return invalid(ParseError::INVALID_ARGUMENTS);

@@ -2,9 +2,11 @@
 #define MAX86141_COMMAND_PARSER_H
 
 #include <stdint.h>
+#include "acquisition_parameters.h"
+#include "full_acquisition_parameters.h"
 
 enum class CommandType : uint8_t {
-    INVALID, PROBE, TEST, NEXT, STOP, STATUS, HELP, STREAM, CABLE, RAILS, IDCHECK, DARK, WEAR, BENCH
+    INVALID, PROBE, TEST, NEXT, STOP, STATUS, HELP, STREAM, CABLE, RAILS, IDCHECK, DARK, WEAR, BENCH, ACQ, ACQ2
 };
 
 enum class ParseError : uint8_t {
@@ -17,6 +19,9 @@ struct ParsedCommand {
     uint8_t led = 0;
     uint8_t seconds = 0;
     uint8_t benchProfile = 0;
+    bool dieTemperature = false;
+    AcquisitionParameters acquisition;
+    FullAcquisitionParameters fullAcquisition;
 };
 
 ParsedCommand parseCommand(const char* input);

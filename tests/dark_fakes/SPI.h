@@ -17,6 +17,7 @@ struct FakeSpiState {
     bool clearInterruptStatus = false;
     std::vector<FakeSpiWrite> writes;
     std::vector<uint8_t> fifo;
+    unsigned temperatureBursts = 0;
     size_t fifoPosition = 0;
 };
 extern FakeSpiState fakeSpi;
@@ -35,6 +36,11 @@ class SPIClass {
         if (phase_++ == 0) { address_ = value; return 0; }
         if (phase_ == 2) { command_ = value; return 0; }
         if (command_ == 0xFF) {
+            if (address_ == 0x41 && phase_ == 4) {
+                ++fakeSpi.temperatureBursts;
+                ++fakeSpi.reads[0x42];
+                return fakeSpi.registers[0x42];
+            }
             ++fakeSpi.reads[address_];
             if (address_ == 0x08)
                 return fakeSpi.fifoPosition < fakeSpi.fifo.size() ? fakeSpi.fifo[fakeSpi.fifoPosition++] : 0;
