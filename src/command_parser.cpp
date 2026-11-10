@@ -80,9 +80,19 @@ ParsedCommand parseCommand(const char* input) {
     else if (strcmp(name, "bench") == 0) command.type = CommandType::BENCH;
     else if (strcmp(name, "acq") == 0) command.type = CommandType::ACQ;
     else if (strcmp(name, "acq2") == 0) command.type = CommandType::ACQ2;
+    else if (strcmp(name, "hdr") == 0) command.type = CommandType::HDR;
     else return invalid(ParseError::UNKNOWN_COMMAND);
 
-    if (command.type == CommandType::ACQ2) {
+    if (command.type == CommandType::HDR) {
+        if (!readBoundedDecimal(input, 60, command.seconds) || command.seconds == 0)
+            return invalid(ParseError::INVALID_ARGUMENTS);
+        skipSpace(input);
+        if (!HdrParameters::fromHex(input, command.hdr) ||
+            (*input && !isSpace(*input)) || !command.hdr.valid())
+            return invalid(ParseError::INVALID_ARGUMENTS);
+        skipSpace(input);
+    }
+    else if (command.type == CommandType::ACQ2) {
         if (!readBoundedDecimal(input, 4, command.led) ||
             !readBoundedDecimal(input, 60, command.seconds) || command.seconds == 0)
             return invalid(ParseError::INVALID_ARGUMENTS);

@@ -15,6 +15,8 @@ from tkinter import filedialog, messagebox, ttk
 from .core import FullAcquisitionParameters, Settings
 from .full_parameter_dialog import (FullParameterDialog, Tooltip, parameter_summary,
                                     needs_exposure_confirmation, parameter_error)
+from .hdr import HdrParameters, HdrSettings, is_display_sample
+from .hdr_parameter_dialog import HdrParameterDialog, parameter_summary as hdr_parameter_summary
 from .worker import DemoWorker, SerialWorker
 from .i18n import MODE_LABELS, VIEW_LABELS, mode_label, mode_value, power_label, state_label, view_value
 
@@ -60,6 +62,7 @@ class TracePlot(tk.Canvas):
         super().__init__(parent, background="#ffffff", highlightthickness=1,
                          highlightbackground="#d7dce0", height=205)
         self.channel = channel
+        self.capture_mode = "wear"
         self.configure_history(25)
         self.view_led = None
         self.bind("<Configure>", lambda _: self.draw())
@@ -77,7 +80,9 @@ class TracePlot(tk.Canvas):
         left, right, top, bottom = 74, width - 20, 34, height - 44
         selected = {led: values for led, values in self.data.items() if
                     values and (self.view_led is None or led == self.view_led)}
-        self.create_text(12, 15, anchor="w", text=f"PPG{self.channel}", fill="#222b33", font=("Segoe UI", 10, "bold"))
+        title = (f"PD{self.channel} / {'低电流' if self.channel == 1 else '高电流'}"
+                 if getattr(self, "capture_mode", "wear") == "hdr" else f"PPG{self.channel}")
+        self.create_text(12, 15, anchor="w", text=title, fill="#222b33", font=("Segoe UI", 10, "bold"))
         self.create_text(right, 15, anchor="e", text="原始 ADC 码值", fill="#626b75", font=("Segoe UI", 9))
         if selected:
             xmax = max(points[-1][0] for points in selected.values())
@@ -115,7 +120,8 @@ class Application:
         self.samples = defaultdict(lambda: deque(maxlen=history_capacity(25)))
         self.total_rows = 0
         self.parameters = FullAcquisitionParameters()
-        self.mode = tk.StringVar(value=mode_label("wear"))
+        self.hdr_parameters = HdrParameters()
+        self.mode = tk.StringVar(value=mode_label(getattr(args, "mode", None) or "wear"))
         self.seconds = tk.StringVar(value=str(args.seconds))
         self.view = tk.StringVar(value=VIEW_LABELS[0])
         self.output = tk.StringVar(value=str(Path.home() / "Documents" / "MAX86141 captures"))
@@ -236,36 +242,50 @@ class Application:
 
     def update_parameter_summary(self):
         try:
-            settings = Settings(mode_value(self.mode.get()), 1, parameters=self.parameters)
-            text = parameter_summary(settings.applied_parameters)
+            settings = self.build_settings(1)
+            text = (hdr_parameter_summary(settings.parameters) if isinstance(settings, HdrSettings) else
+                    parameter_summary(settings.applied_parameters))
         except ValueError as exc:
             text = '参数组合无效：' + parameter_error(exc)
         self.parameter_text.configure(text=text)
 
     def edit_parameters(self):
         if self.busy or self.closing: return
-        dialog = FullParameterDialog(self.root, self.parameters, mode_value(self.mode.get()))
+        hdr = mode_value(self.mode.get()) == "hdr"
+        dialog = (HdrParameterDialog(self.root, self.hdr_parameters) if hdr else
+                  FullParameterDialog(self.root, self.parameters, mode_value(self.mode.get())))
         self.root.wait_window(dialog)
         if dialog.result is not None:
-            self.parameters = dialog.result
+            if hdr: self.hdr_parameters = dialog.result
+            else: self.parameters = dialog.result
             self.update_parameter_summary()
+
+    def build_settings(self, seconds):
+        mode = mode_value(self.mode.get())
+        return (HdrSettings(seconds, self.hdr_parameters) if mode == "hdr" else
+                Settings(mode, seconds, parameters=self.parameters))
 
     def connect(self): self.worker.submit("disconnect" if self.connected else "connect")
 
     def start(self, safety_prompt=True):
         if not self.connected or self.busy or not self.ack.get(): return
-        try: settings = Settings(mode_value(self.mode.get()), int(self.seconds.get()), parameters=self.parameters)
+        try: settings = self.build_settings(int(self.seconds.get()))
         except ValueError as exc:
             messagebox.showerror("采集设置错误", parameter_error(exc))
             return
         if safety_prompt and not self.args.demo and not messagebox.askokcancel("实验用途安全须知", SAFETY): return
-        if not self.args.demo and needs_exposure_confirmation(settings.applied_parameters, settings.mode):
+        if not self.args.demo and isinstance(settings, HdrSettings):
+            if not messagebox.askokcancel("远近双电流：仅离体工程测试", "该模式包含低、高电流各三次曝光，两路PD均采集。\n\n"
+                    "请确认传感器已离开人体，并独立核对LED额定值、供电、光学与温升限制。"
+                    "实际电流、光功率和温升未验证，不会自动调整电流。\n\n确认当前为离体工程配置并继续？"): return
+        elif not self.args.demo and needs_exposure_confirmation(settings.applied_parameters, settings.mode):
             if not messagebox.askokcancel("高暴露工程配置", "当前名义峰值电流或脉冲暴露高于原默认配置。\n\n"
                     "请确认传感器已离开人体，仅在离体工程测试中使用，并独立核对LED额定值、供电、光学与温升限制。"
                     "软件未验证实际电流、光功率或温度。\n\n确认当前为离体工程配置并继续？"): return
         capacity = history_capacity(settings.output_rate_hz)
         self.samples = defaultdict(lambda: deque(maxlen=capacity))
         for plot in self.plots:
+            plot.capture_mode = settings.mode
             plot.configure_history(settings.output_rate_hz)
             plot.reset()
         self.samples.clear(); self.total_rows = 0; self.count.set("0 行"); self.path.set("")
@@ -281,7 +301,9 @@ class Application:
             plot.view_led = selected; plot.draw()
             data = [v for (channel, led), values in self.samples.items() if channel == plot.channel and
                     (selected is None or selected == led) for v in values]
-            summary.append(f"PPG{plot.channel}：均值 {sum(data)/len(data):.2f}，范围 {min(data)}..{max(data)}" if data else f"PPG{plot.channel}：--")
+            title = (f"PD{plot.channel} {'低' if plot.channel == 1 else '高'}电流"
+                     if getattr(plot, "capture_mode", "wear") == "hdr" else f"PPG{plot.channel}")
+            summary.append(f"{title}：均值 {sum(data)/len(data):.2f}，范围 {min(data)}..{max(data)}" if data else f"{title}：--")
         self.stats.configure(text="     |     ".join(summary))
 
     def reset_temperature(self):
@@ -294,7 +316,8 @@ class Application:
             try: kind, data = self.events.get_nowait()
             except queue.Empty: break
             if kind == "sample":
-                self.plots[data.ppg-1].add(data); self.samples[(data.ppg, data.led)].append(data.value)
+                if is_display_sample(data):
+                    self.plots[data.ppg-1].add(data); self.samples[(data.ppg, data.led)].append(data.value)
                 self.total_rows += 1; self.count.set(f"{self.total_rows} 行")
                 self.progress["value"] = data.elapsed_ms / 1000; changed = True
             elif kind == "connected":
@@ -396,12 +419,13 @@ class Application:
 def main():
     parser = argparse.ArgumentParser(description="MAX86141 实验性原始信号采集上位机")
     parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--mode", choices=("wear", "dark", "led1", "led2", "led3", "hdr"))
     parser.add_argument("--auto-start", action="store_true")
     parser.add_argument("--seconds", type=int, default=10, choices=range(1, 61))
     parser.add_argument("--screenshot", type=Path)
     parser.add_argument("--quit-after", type=float)
     args = parser.parse_args()
-    if (args.auto_start or args.quit_after or args.screenshot) and not args.demo:
+    if (args.auto_start or args.quit_after or args.screenshot or args.mode is not None) and not args.demo:
         parser.error("自动化界面测试参数必须与 --demo 一起使用，不会打开真实设备")
     if sys.platform == "win32":
         import ctypes

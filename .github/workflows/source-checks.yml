@@ -44,6 +44,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_capture_bench.py' -v
       - name: Full acquisition and temperature runner boundary tests
         run: python -m unittest discover -s tests -p 'test_full*.py' -v
+      - name: Dual current runner and cross-language contracts
+        run: python -m unittest discover -s tests -p 'test_hdr*.py' -v
       - name: Portable desktop host tests (no serial device)
         run: python -m unittest discover -s host/tests -p 'test_*.py' -v
       - name: Compile ESP32-S3 application without uploading

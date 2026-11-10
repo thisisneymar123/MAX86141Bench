@@ -4,9 +4,10 @@
 #include <stdint.h>
 #include "acquisition_parameters.h"
 #include "full_acquisition_parameters.h"
+#include "hdr_parameters.h"
 
 enum class CommandType : uint8_t {
-    INVALID, PROBE, TEST, NEXT, STOP, STATUS, HELP, STREAM, CABLE, RAILS, IDCHECK, DARK, WEAR, BENCH, ACQ, ACQ2
+    INVALID, PROBE, TEST, NEXT, STOP, STATUS, HELP, STREAM, CABLE, RAILS, IDCHECK, DARK, WEAR, BENCH, ACQ, ACQ2, HDR
 };
 
 enum class ParseError : uint8_t {
@@ -22,6 +23,7 @@ struct ParsedCommand {
     bool dieTemperature = false;
     AcquisitionParameters acquisition;
     FullAcquisitionParameters fullAcquisition;
+    HdrParameters hdr;
 };
 
 ParsedCommand parseCommand(const char* input);
