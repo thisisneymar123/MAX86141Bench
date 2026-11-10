@@ -9,6 +9,8 @@ import time
 from .core import (CaptureSession, DeviceCaptureFailure, EvidenceWriter, HEADER, LineDecoder, Settings,
                    CYCLE, WAVELENGTHS, WEAR_METADATA, is_die_temperature, parse_die_temperature,
                    require_probe, require_status, select_target)
+from .hdr import (CYCLE as HDR_CYCLE, HEADER as HDR_HEADER, HDR_CAPABILITY,
+                  HdrEvidenceWriter, HdrSession, HdrSettings)
 
 
 DIE_TEMPERATURE_CAPABILITY = "CAPABILITIES die_temp=1"
@@ -149,8 +151,9 @@ class SerialWorker:
         self.off_verified = False
         self.event("off", False)
         self.event("state", "PROBING")
-        self.writer = EvidenceWriter(folder, settings)
-        self.session = CaptureSession(settings)
+        hdr = isinstance(settings, HdrSettings)
+        self.writer = (HdrEvidenceWriter if hdr else EvidenceWriter)(folder, settings)
+        self.session = (HdrSession if hdr else CaptureSession)(settings)
         self.parse_enabled = True
         error = None
         report = {"complete": False, "hardware_validated": False}
@@ -161,6 +164,8 @@ class SerialWorker:
             require_probe(probe)
             status = self._status()
             require_status(status, True)
+            if hdr and HDR_CAPABILITY not in status:
+                raise ValueError("Firmware does not advertise exact HDR capability; no fallback is allowed")
             if self.stop_requested.is_set() or self.close_requested.is_set():
                 raise Stopped("Stopped by user")
             self.off_verified = False
@@ -239,6 +244,68 @@ class DemoWorker(SerialWorker):
     def _disconnect(self): self.connected = False; self.event("disconnected", False)
 
     def _capture(self, settings, folder):
+        if isinstance(settings, HdrSettings): return self._capture_hdr(settings, folder)
+        return self._capture_legacy(settings, folder)
+
+    def _capture_hdr(self, settings, folder):
+        self.event("state", "SIMULATED ACQUIRING")
+        self.event("off", None)
+        session = HdrSession(settings)
+        writer = HdrEvidenceWriter(folder, settings, simulated=True)
+        def emit(line):
+            writer.raw((line + "\r\n").encode("ascii")); writer.line(line)
+            sample = session.consume(line)
+            if sample is not None:
+                writer.sample(sample); self.event("sample", sample)
+        emit("status=PASS passive identity/reset/configuration workflow=idle")
+        emit("power tca=0x20 ready=yes 3V3D=ON 5V=ON off_verified=no fault_latched=no")
+        emit(HDR_CAPABILITY)
+        emit("AFE_STATUS run=2 final=0 polls=0 status1_or=0x00 status2_or=0x00 alarm_mask=0x00")
+        emit("AFE_STATUS run=2 alc_ovf=0 led_comp=0 vdd_oor=0")
+        emit("DIAGv1 run=1 failure=none terminal=none")
+        for line in settings.expected_metadata: emit(line)
+        for addr, value in settings.expected_registers.items():
+            emit(f"HDR_REG addr=0x{addr:02X} value=0x{value:02X}")
+        emit("HDR_SYNC discarded=0"); emit(HDR_HEADER)
+        frames = 0
+        target = math.ceil(settings.seconds * settings.output_rate_hz)
+        for frame in range(target):
+            if self.stop_requested.is_set() or self.close_requested.is_set(): break
+            elapsed = frame / settings.output_rate_hz
+            p = settings.parameters
+            for slot, phase, led, nm, tag, pd in HDR_CYCLE:
+                pa = (p.low_pa if phase == "low" else p.high_pa)[led - 1]
+                led_range = p.low_range_ma if phase == "low" else p.high_range_ma
+                scale = led_range * pa / (62 * 8)
+                value = int(scale * (18000 + led * 2100 + pd * 1000 +
+                                     (150 + led * 30) / pd * math.sin(elapsed * math.tau * 1.1 + led * .3)))
+                value = min(524287, max(0, value))
+                emit(f"{int(elapsed * 1000)},{slot},{phase},{led},{nm},0x{tag:02X},{pd},{value}")
+            frames += 1
+            remaining = min(1 / settings.output_rate_hz, max(0, settings.seconds - elapsed))
+            while remaining > 0 and not self.stop_requested.is_set() and not self.close_requested.is_set():
+                step = min(remaining, .05); time.sleep(step); remaining -= step
+        complete = frames == target
+        if complete:
+            count = frames * 6
+            emit(f"PASS capture count1={count} count2={count} issues=0x0000")
+            emit("status=PASS capture workflow=idle")
+            emit("power tca=0x20 ready=yes 3V3D=OFF 5V=OFF off_verified=yes fault_latched=no")
+            emit("AFE_STATUS run=3 final=1 polls=400 status1_or=0x41 status2_or=0x01 alarm_mask=0x00")
+            emit("AFE_STATUS run=3 alc_ovf=0 led_comp=0 vdd_oor=0")
+            emit("DIAGv1 run=1 failure=none terminal=stream_complete")
+            emit("DIAG safety digital=1 led=1 fault=0 overflow=0 invalid=0 acquisition_error=0")
+            emit("DIAG source kind=stream_complete site=pollStream cmd=hdr at_ms=10000")
+            emit(f"DIAG capture led=5 duration_ms={settings.seconds * 1000} elapsed_ms={settings.seconds * 1000 + 3} "
+                 f"count1={count} count2={count} tx_accepted={len(session.samples)}")
+        writer.finish({"complete": False, "demo_complete": complete, "off_verified": False,
+                       "hardware_validated": False, "sample_rows": len(session.samples)})
+        self.event("result", {"complete": False, "demo_complete": complete, "prefix": str(writer.prefix),
+                              "simulated": True, "off_verified": False, "error": None})
+        self.event("state", "SIMULATED COMPLETE" if complete else "SIMULATED STOPPED")
+        self.event("off", None)
+
+    def _capture_legacy(self, settings, folder):
         self.event("state", "SIMULATED ACQUIRING")
         self.event("off", None)
         session = CaptureSession(settings)

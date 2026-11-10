@@ -366,6 +366,8 @@ void help() {
     console.println("acq MODE SECONDS RANGE PA1 PA2 PA3 ADC1 ADC2 TINT OFFSET");
     delay(2);
     console.println("acq2 MODE SECONDS HEX32 [temp]");
+    delay(2);
+    console.println("hdr SECONDS HEX20 (dual-current raw capture)");
 }
 
 void summary() {
@@ -578,6 +580,7 @@ const char *diagnosticCommandName(CommandType command) {
         case CommandType::BENCH: return "bench";
         case CommandType::ACQ: return "acq";
         case CommandType::ACQ2: return "acq2";
+        case CommandType::HDR: return "hdr";
         case CommandType::STATUS: return "status";
         case CommandType::STOP: return "stop";
         case CommandType::TEST: return "test";
@@ -608,6 +611,7 @@ void executeCommand() {
                  command.type == CommandType::STREAM || command.type == CommandType::DARK ||
                  command.type == CommandType::WEAR || command.type == CommandType::BENCH ||
                  command.type == CommandType::ACQ || command.type == CommandType::ACQ2 ||
+                 command.type == CommandType::HDR ||
                  command.type == CommandType::CABLE ||
                  command.type == CommandType::RAILS || command.type == CommandType::IDCHECK)) {
         cancel("busy; issue a new command after shutdown");
@@ -630,9 +634,11 @@ void executeCommand() {
             delay(2);
             runner.printAnalogStatus(console);
             delay(2);
-            printStreamDiagnostics();
-            delay(2);
             console.println("CAPABILITIES die_temp=1");
+            delay(2);
+            console.println("CAPABILITIES hdr=1");
+            delay(2);
+            printStreamDiagnostics();
             summary();
             break;
         case CommandType::STOP:
@@ -701,6 +707,12 @@ void executeCommand() {
                 !runner.startFullAcquisition(command.led, command.seconds, command.fullAcquisition, console,
                                              command.dieTemperature))
                 cancel("full acquisition start failed");
+            break;
+        case CommandType::HDR:
+            diagnosticCommand = "hdr";
+            if (!runner.ready() || !powerSafetyCheck(&console) ||
+                !runner.startHdrAcquisition(command.seconds, command.hdr, console))
+                cancel("HDR acquisition start failed");
             break;
         default: cancel("invalid command"); break;
     }

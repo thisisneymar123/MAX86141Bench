@@ -7,6 +7,7 @@
 #include "soc/soc.h"
 #include <stdio.h>
 #include <stdarg.h>
+#include <string.h>
 
 using namespace max86141;
 
@@ -590,15 +591,19 @@ bool Max86141Runner::probe(Print &out) {
 
 bool Max86141Runner::configureLed(uint8_t led, Print &out, int8_t benchProfile,
                                 const AcquisitionParameters *parameters,
-                                const FullAcquisitionParameters *full) {
+                                const FullAcquisitionParameters *full,
+                                const HdrParameters *hdr) {
     if (full && !full->valid(led)) return fail(full->validationError(led), out);
+    if (hdr && !hdr->valid()) return fail("invalid HDR parameters", out);
     if (!safetyOk(out)) return false;
     if (!finishShutdown(out)) return false;
     if (!probePassed_) return fail("successful probe required", out);
-    if (led > 4) return fail("invalid acquisition mode", out);
+    if (led > 4 && !(led == 5 && hdr)) return fail("invalid acquisition mode", out);
     activeBenchProfile_ = benchProfile;
     fullMode_ = full != nullptr;
+    hdrMode_ = hdr != nullptr;
     if (full) fullParameters_ = full->applied(led);
+    if (hdr) hdrParameters_ = *hdr;
     resetAnalogStatus();
     if (!pollAnalogStatus(out)) return false;
     const bool dark = led == 0;
@@ -670,6 +675,22 @@ bool Max86141Runner::configureLed(uint8_t led, Print &out, int8_t benchProfile,
         for (uint8_t i=0; i<3; ++i) {
             config.ledCurrent[i] = p.data[3+i];
             config.ledRange[i] = static_cast<LedRange>(p.data[i]);
+        }
+    }
+    if (hdr) {
+        config.addOffset = false;
+        config.ppg1Range = static_cast<AdcRange>(hdr->data[8]);
+        config.ppg2Range = static_cast<AdcRange>(hdr->data[9]);
+        config.averaging = SampleAverage::Avg1;
+        // Rev5 Fig9: LED4..6 select the second PA/range bank for the same
+        // physical LED1..3 drivers. No external mux or per-frame writes.
+        for (uint8_t i=0;i<3;++i) {
+            config.sequence[i] = static_cast<LedSequence>(i+1);
+            config.sequence[i+3] = static_cast<LedSequence>(i+0xA);
+            config.ledCurrent[i] = hdr->data[2+i];
+            config.ledCurrent[i+3] = hdr->data[5+i];
+            config.ledRange[i] = static_cast<LedRange>(hdr->data[0]);
+            config.ledRange[i+3] = static_cast<LedRange>(hdr->data[1]);
         }
     }
     if (!check(device_.configure(config, true), out)) {
@@ -830,18 +851,38 @@ bool Max86141Runner::printFullConfiguration(uint8_t mode, const FullAcquisitionP
     return pollAnalogStatus(out);
 }
 
+bool Max86141Runner::printHdrConfiguration(const HdrParameters &parameters, Print &out) {
+    static const uint8_t addresses[] = {0x02,0x03,0x09,0x0A,0x0D,0x10,0x11,0x12,0x13,
+        0x15,0x20,0x21,0x22,0x23,0x24,0x25,0x26,0x27,0x28,0x29,0x2A,0x2B};
+    uint8_t actual[sizeof(addresses)] = {};
+    for (uint8_t i=0;i<sizeof(addresses);++i) {
+        if (!safetyOk(out) || !check(device_.readRegister(addresses[i],actual[i]),out)) return false;
+        if (actual[i]!=parameters.expectedRegister(addresses[i]))
+            return fail("HDR acquisition critical register mismatch",out);
+    }
+    char hex[21];parameters.toHex(hex);
+    if (!printAcquisitionLine(out,"HDR_CONFIG protocol=1 sps=25 slots=6\n") ||
+        !printAcquisitionLine(out,"HDR_CONFIG data=%s\n",hex) ||
+        !printAcquisitionLine(out,"HDR_CONFIG verified=yes\n")) return false;
+    for (uint8_t i=0;i<sizeof(addresses);++i)
+        if (!printAcquisitionLine(out,"HDR_REG addr=0x%02X value=0x%02X\n",addresses[i],actual[i])) return false;
+    return pollAnalogStatus(out);
+}
+
 bool Max86141Runner::printHeader(Print &out) {
-    static const char header[] = "elapsed_ms,led,wavelength_nm,tag,ppg,value\n";
+    const char *header = hdrMode_ ? "elapsed_ms,slot,phase,led,wavelength_nm,tag,ppg,value\n" :
+                                  "elapsed_ms,led,wavelength_nm,tag,ppg,value\n";
+    const size_t length = strlen(header);
     const int available = out.availableForWrite();
-    if (available < static_cast<int>(sizeof(header) - 1)) {
+    if (available < static_cast<int>(length)) {
         notifyFailure("runner_output_capacity", "csv_header", "serial output backpressure",
-                      available, sizeof(header) - 1, 0);
+                      available, length, 0);
         return fail("serial output backpressure", out);
     }
-    const size_t written = out.write(reinterpret_cast<const uint8_t *>(header), sizeof(header) - 1);
-    if (written != sizeof(header) - 1) {
+    const size_t written = out.write(reinterpret_cast<const uint8_t *>(header), length);
+    if (written != length) {
         notifyFailure("runner_output_write", "csv_header", "serial output backpressure",
-                      available, sizeof(header) - 1, written);
+                      available, length, written);
         return fail("serial output backpressure", out);
     }
     return true;
@@ -861,30 +902,34 @@ bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
         return fail(MAX86141::statusString(status), out);
     }
     for (uint16_t i = 0; i < result.read; ++i) {
-        if (fullMode_ && emit && diagnosticAcquisitionStarted_) {
+        if ((fullMode_ || hdrMode_) && emit && diagnosticAcquisitionStarted_) {
             const uint32_t elapsed = millis() - acquisitionStart_;
             // The requested window controls frame starts. Only a frame already
             // started before its endpoint may finish within the bounded tail.
             if (atFrameBoundary() && elapsed >= streamDuration_) break;
-            if (elapsed > streamDuration_ + fullParameters_.endpointGraceMs()) {
+            if (elapsed > streamDuration_ + (hdrMode_ ? hdrParameters_.endpointGraceMs() : fullParameters_.endpointGraceMs())) {
                 ++stats.invalidTagCount;
                 stats.acquisitionError = true;
-                return fail("full frame endpoint timeout",out);
+                return fail(hdrMode_ ? "HDR frame endpoint timeout" : "full frame endpoint timeout",out);
             }
         }
         const uint8_t tag = static_cast<uint8_t>(items_[i].tag);
         const bool wear = activeLed_ == 4;
+        const bool multipleSlots = wear || hdrMode_;
         // Rev5 Tables3/5: two simultaneous PPG results per sequential exposure.
         static const uint8_t wearTags[] = {0x01, 0x07, 0x02, 0x08, 0x03, 0x09};
+        static const uint8_t hdrTags[] = {1,7,2,8,3,9,4,10,5,11,6,12};
+        const uint8_t *slotTags = hdrMode_ ? hdrTags : wearTags;
+        const uint8_t words = hdrMode_ ? 12 : wear ? 6 : 2;
         uint8_t wearIndex = 6;
-        if (fullMode_) {
-            uint8_t index = 6;
-            if (wear) {
-                for (uint8_t j=0; j<6; ++j) if (tag == wearTags[j]) index=j;
-            } else index = tag == expectedTag(1) ? 0 : tag == expectedTag(2) ? 1 : 6;
-            if (index == 6) {
+        if (fullMode_ || hdrMode_) {
+            uint8_t index = words;
+            if (multipleSlots) {
+                for (uint8_t j=0;j<words;++j) if (tag==slotTags[j]) index=j;
+            } else index = tag == expectedTag(1) ? 0 : tag == expectedTag(2) ? 1 : words;
+            if (index == words) {
                 ++stats.invalidTagCount;
-                return fail("unexpected full FIFO tag",out);
+                return fail(hdrMode_ ? "unexpected HDR FIFO tag" : "unexpected full FIFO tag",out);
             }
             // Settling rows are not evidence and may start anywhere in a cycle.
             // A fresh post-flush synchronizer below bounds prefix loss to <1 frame.
@@ -893,13 +938,13 @@ bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
                 const FullFrameSync::Result sync = fullSync_.consume(index);
                 if (sync == FullFrameSync::Error) {
                     ++stats.invalidTagCount;
-                    return fail("unexpected full synchronization order",out);
+                    return fail(hdrMode_ ? "unexpected HDR synchronization order" : "unexpected full synchronization order",out);
                 }
                 if (sync == FullFrameSync::Discard) continue;
                 nextWearWord_=0; nextChannel_=1;
                 acquisitionStart_=millis(); diagnosticAcquisitionStarted_=true;
                 lastStatus_="stream acquiring";
-                if (!printAcquisitionLine(out,"FULL_SYNC discarded=%u\n",fullSync_.discarded()) ||
+                if (!printAcquisitionLine(out,hdrMode_ ? "HDR_SYNC discarded=%u\n" : "FULL_SYNC discarded=%u\n",fullSync_.discarded()) ||
                     !printHeader(out)) { stats.acquisitionError=true; return false; }
             }
         } else if (wear) {
@@ -937,22 +982,27 @@ bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
                 nextChannel_ = wearIndex % 2 + 1;
             }
         }
-        const uint8_t rowLed = wear ? nextWearWord_ / 2 + 1 : activeLed_;
-        const uint8_t channel = wear ? (tag == wearTags[nextWearWord_] ? nextWearWord_ % 2 + 1 : 0) :
+        const uint8_t slot = multipleSlots ? nextWearWord_ / 2 + 1 : 1;
+        const uint8_t rowLed = hdrMode_ ? (slot-1)%3+1 : wear ? slot : activeLed_;
+        const uint8_t channel = multipleSlots ? (tag == slotTags[nextWearWord_] ? nextWearWord_ % 2 + 1 : 0) :
             tag == expectedTag(1) ? 1 : tag == expectedTag(2) ? 2 : 0;
         if (!channel || channel != nextChannel_) {
             ++stats.invalidTagCount;
             return fail("unexpected FIFO tag/order", out);
         }
         nextChannel_ = channel == 1 ? 2 : 1;
-        if (wear) nextWearWord_ = (nextWearWord_ + 1) % 6;
+        if (multipleSlots) nextWearWord_ = (nextWearWord_ + 1) % words;
         if (!emit) continue;
         (channel == 1 ? stats.ppg1 : stats.ppg2).add(items_[i].value);
         char row[80];
-        const int length = snprintf(row, sizeof(row), "%lu,%u,%u,0x%02X,%u,%lu\n",
-            static_cast<unsigned long>(millis() - acquisitionStart_), rowLed,
-            wear ? wavelength(rowLed) : wavelength(activeLed_), tag, channel,
-            static_cast<unsigned long>(items_[i].value));
+        const int length = hdrMode_ ?
+            snprintf(row,sizeof(row),"%lu,%u,%s,%u,%u,0x%02X,%u,%lu\n",
+                static_cast<unsigned long>(millis()-acquisitionStart_),slot,slot<=3?"low":"high",rowLed,
+                wavelength(rowLed),tag,channel,static_cast<unsigned long>(items_[i].value)) :
+            snprintf(row, sizeof(row), "%lu,%u,%u,0x%02X,%u,%lu\n",
+                static_cast<unsigned long>(millis() - acquisitionStart_), rowLed,
+                wear ? wavelength(rowLed) : wavelength(activeLed_), tag, channel,
+                static_cast<unsigned long>(items_[i].value));
         if (length <= 0 || length >= static_cast<int>(sizeof(row))) {
             notifyFailure("runner_output_format", "csv_row", "invalid CSV row length");
             stats.acquisitionError = true;
@@ -981,7 +1031,21 @@ bool Max86141Runner::readSamples(CaptureStats &stats, Print &out, bool emit) {
 bool Max86141Runner::finishAcquisition(CaptureStats &stats, Print &out) {
     const uint8_t mode = activeLed_;
     if (nextChannel_ != 1) ++stats.invalidTagCount;
-    if (activeLed_ == 4 && nextWearWord_ != 0) ++stats.invalidTagCount;
+    if ((activeLed_ == 4 || hdrMode_) && nextWearWord_ != 0) ++stats.invalidTagCount;
+    if (hdrMode_) {
+        // A clean frame boundary may skip the final FIFO drain; don't skip loss evidence.
+        if (!safetyOk(out)) {
+            stats.acquisitionError = true;
+            return false;
+        }
+        uint8_t lost = 0;
+        if (!check(device_.readRegister(REG_FIFO_OVERFLOW_COUNTER, lost), out)) {
+            stats.acquisitionError = true;
+            return false;
+        }
+        stats.fifoOverflowCount += lost & 0x7F;
+        if (lost & 0x7F) stats.acquisitionError = true;
+    }
     const bool shutdownOk = finishShutdown(out);
     if (!shutdownOk) return false;
     if (analogReadFailed_ || analogAlarmMask_) {
@@ -995,7 +1059,11 @@ bool Max86141Runner::finishAcquisition(CaptureStats &stats, Print &out) {
             return fail("full acquisition frame count outside clock tolerance",out);
         }
     }
-    const CaptureAssessment assessment = fullMode_ ? assessCapture(stats,1) : assessCapture(stats);
+    if (hdrMode_ && !hdrParameters_.frameCountValid(streamDuration_/1000,stats.ppg1.count,stats.ppg2.count)) {
+        stats.acquisitionError=true;
+        return fail("HDR acquisition frame count outside clock tolerance",out);
+    }
+    const CaptureAssessment assessment = fullMode_ || hdrMode_ ? assessCapture(stats,1) : assessCapture(stats);
     if (assessment.result == AssessmentResult::FAIL) return fail("FIFO/capture assessment", out);
     lastSucceeded_ = true;
     lastStatus_ = assessment.result == AssessmentResult::WARN ? "WARN capture rails" : "PASS capture";
@@ -1036,7 +1104,8 @@ bool Max86141Runner::startStream(uint8_t led, uint16_t seconds, Print &out) {
 
 bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print &out, int8_t benchProfile,
                                          const AcquisitionParameters *parameters,
-                                         const FullAcquisitionParameters *full) {
+                                         const FullAcquisitionParameters *full,
+                                         const HdrParameters *hdr) {
     lastSucceeded_ = false;
     if (seconds < 1 || seconds > 60) return fail("stream duration must be 1..60 seconds", out);
     fullSync_ = FullFrameSync{};
@@ -1044,11 +1113,12 @@ bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print 
     resetDiagnosticCounters();
     diagnosticLed_ = led;
     streamDuration_ = static_cast<uint32_t>(seconds) * 1000;
-    if (!configureLed(led, out, benchProfile, parameters, full)) return false;
+    if (!configureLed(led, out, benchProfile, parameters, full, hdr)) return false;
     if (benchProfile >= 0 && !printBenchConfiguration(out)) return false;
     if (parameters && !printAcquisitionConfiguration(led, *parameters, out)) return false;
     if (full && !printFullConfiguration(led, *full, out)) return false;
-    if (led == 0 && !parameters && !full) {
+    if (hdr && !printHdrConfiguration(*hdr,out)) return false;
+    if (led == 0 && !parameters && !full && !hdr) {
         out.println("DARK_CONFIG mode=led_off alc=on offset_counts=8192");
         delay(2);
         out.println("DARK_CONFIG led1_6_pa=0 pilot_pa=0 verified=yes");
@@ -1056,7 +1126,7 @@ bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print 
         out.println("DARK_CONFIG range_nA=16384 sps=25 tint_us=117.3");
         delay(2);
     }
-    if (led == 4 && benchProfile < 0 && !parameters && !full) {
+    if (led == 4 && benchProfile < 0 && !parameters && !full && !hdr) {
         out.println("WEAR_CONFIG protocol=1 sps=25 ppg=2 slots=3 offset_counts=0");
         delay(2);
         out.println("WEAR_CONFIG leds=1,2,3 pa=8 range_mA=31 verified=yes");
@@ -1069,7 +1139,7 @@ bool Max86141Runner::startConfiguredStream(uint8_t led, uint16_t seconds, Print 
     streamSettling_ = true;
     streaming_ = true;
     lastStatus_ = "stream settling";
-    if (led != 4 && !full && !printHeader(out)) return false;
+    if (led != 4 && !full && !hdr && !printHeader(out)) return false;
     return true;
 }
 
@@ -1114,8 +1184,18 @@ bool Max86141Runner::startFullAcquisition(uint8_t mode, uint16_t seconds,
     return true;
 }
 
+bool Max86141Runner::startHdrAcquisition(uint16_t seconds, const HdrParameters &parameters, Print &out) {
+    if (streaming_ || seconds<1 || seconds>60 || !parameters.valid()) {
+        lastSucceeded_=false;
+        lastStatus_="invalid or busy HDR acquisition request";
+        out.println("FAIL invalid or busy HDR acquisition request");
+        return false;
+    }
+    return startConfiguredStream(5,seconds,out,-1,nullptr,nullptr,&parameters);
+}
+
 void Max86141Runner::pollTemperature(Print &out) {
-    if (!temperatureEnabled_ || !diagnosticAcquisitionStarted_) return;
+    if (hdrMode_ || !temperatureEnabled_ || !diagnosticAcquisitionStarted_) return;
     const uint32_t elapsed = millis() - acquisitionStart_;
     if (elapsed >= streamDuration_) return;
     const auto elapsedMs = static_cast<unsigned long>(elapsed);
@@ -1163,11 +1243,11 @@ void Max86141Runner::pollStream(Print &out) {
         nextWearWord_ = 0;
         streamSettling_ = false;
         lastPoll_ = now;
-        if (fullMode_) {
-            fullSync_.reset(activeLed_ == 4 ? 6 : 2);
+        if (fullMode_ || hdrMode_) {
+            fullSync_.reset(hdrMode_ ? 12 : activeLed_ == 4 ? 6 : 2);
             fullSyncStart_=now;
             wearSyncPending_=false;
-            lastStatus_="full synchronizing";
+            lastStatus_=hdrMode_ ? "HDR synchronizing" : "full synchronizing";
         } else if (activeLed_ == 4) {
             // FLUSH_FIFO resets pointers, not necessarily the active LED exposure.
             wearSyncPending_ = true;
@@ -1181,11 +1261,11 @@ void Max86141Runner::pollStream(Print &out) {
             lastStatus_ = "stream acquiring";
         }
     }
-    if (!streamSettling_ && ((fullMode_ && fullSync_.pending()) || wearSyncPending_)) {
-        const uint32_t timeout = fullMode_ ? fullParameters_.syncTimeoutMs() : 100;
-        const uint32_t start = fullMode_ ? fullSyncStart_ : wearSyncStart_;
+    if (!streamSettling_ && (((fullMode_ || hdrMode_) && fullSync_.pending()) || wearSyncPending_)) {
+        const uint32_t timeout = hdrMode_ ? hdrParameters_.syncTimeoutMs() : fullMode_ ? fullParameters_.syncTimeoutMs() : 100;
+        const uint32_t start = fullMode_ || hdrMode_ ? fullSyncStart_ : wearSyncStart_;
         if (now - start >= timeout) {
-            fail(fullMode_ ? "full frame synchronization timeout" : "wear frame synchronization timeout", out);
+            fail(hdrMode_ ? "HDR frame synchronization timeout" : fullMode_ ? "full frame synchronization timeout" : "wear frame synchronization timeout", out);
             return;
         }
         if (now - lastPoll_ >= POLL_MS) {
@@ -1195,13 +1275,13 @@ void Max86141Runner::pollStream(Print &out) {
         return;
     }
     if (!streamSettling_ && now - acquisitionStart_ >= streamDuration_) {
-        if (fullMode_) {
+        if (fullMode_ || hdrMode_) {
             if (atFrameBoundary()) {
                 finishAcquisition(streamStats_,out);
-            } else if (now - acquisitionStart_ > streamDuration_ + fullParameters_.endpointGraceMs()) {
+            } else if (now - acquisitionStart_ > streamDuration_ + (hdrMode_ ? hdrParameters_.endpointGraceMs() : fullParameters_.endpointGraceMs())) {
                 ++streamStats_.invalidTagCount;
                 streamStats_.acquisitionError=true;
-                fail("full frame endpoint timeout",out);
+                fail(hdrMode_ ? "HDR frame endpoint timeout" : "full frame endpoint timeout",out);
             } else if (now - lastPoll_ >= POLL_MS) {
                 lastPoll_=now;
                 if (!readSamples(streamStats_,out,true)) return;

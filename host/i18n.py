@@ -6,6 +6,7 @@ MODES = {
     "770 nm 单波长": "led2",
     "850 nm 单波长": "led3",
     "LED 关闭暗基线": "dark",
+    "远近双电流": "hdr",
 }
 MODE_LABELS = tuple(MODES)
 VIEWS = {"全部波长": None, "660 nm": 1, "770 nm": 2, "850 nm": 3, "LED 关闭": 0}
