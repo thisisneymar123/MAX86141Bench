@@ -7,10 +7,19 @@
 - License: MIT, retained unchanged in `lib/MAX86141/LICENSE`.
 - Vendored files: `src/MAX86141.cpp`, `src/MAX86141.h`,
   `src/MAX86141Registers.h`, `library.properties`, and `LICENSE`.
-- Retrieved from commit-addressed raw GitHub URLs; each file's Git blob SHA-1
-  was checked against the GitHub tree for this commit. No local modifications.
+- Retrieved from commit-addressed raw GitHub URLs; each original file's Git blob
+  SHA-1 was checked against the GitHub tree for this baseline commit.
+- **2026-12-07 local extensions:** the header and implementation now add explicit
+  caller-owned shared-SPI initialization and bounded FIFO reads. They are no
+  longer unmodified upstream files. See [patch provenance](lib/MAX86141/PATCHES.md)
+  and [joint-board boundaries](docs/joint-acquisition.md). Existing APIs retain
+  their behavior; retaining upstream library metadata `1.0.0` is not an identity
+  for these local additions. License, register definitions and metadata are unchanged.
 
-| File | Git Blob SHA-1 |
+The following table records the **original upstream import**, not the current
+patched header/implementation hashes:
+
+| File | Original upstream Git Blob SHA-1 |
 | --- | --- |
 | src/MAX86141.cpp | e940bc54b6e7965e3eb567c737650b78ecaf6e7b |
 | src/MAX86141.h | daa0c327a9ae517c72c694e87b213897973e45a5 |

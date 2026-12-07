@@ -76,6 +76,10 @@ class MAX86141 {
                     uint32_t spiClockHz = SPI_MAX_CLOCK_HZ);
 
   Status begin(bool resetDevice = true);
+  // Caller owns SPI.begin/end and configures this CS as OUTPUT/HIGH first.
+  // All other chip selects must remain inactive; serialize calls on the bus.
+  // Performs identity/optional reset without changing bus or GPIO bindings.
+  Status beginOnSharedBus(bool resetDevice = true);
   Status configure(const Configuration &configuration, bool verify = true);
   Status validate(const Configuration &configuration) const;
 
@@ -87,7 +91,12 @@ class MAX86141 {
   Status flushFifo();
 
   Status fifoAvailable(uint16_t &available, uint8_t &overflowCount);
+  // Legacy all-or-nothing snapshot read: insufficient space is BufferTooSmall.
   Status readFIFO(FifoItem *items, size_t capacity, FifoReadResult &result);
+  // One snapshot and at most one burst of min(available, capacity) words.
+  // Requires non-null items and capacity 1..FIFO_DEPTH, even for an empty FIFO.
+  // result.available is the snapshot count; unread words remain in the FIFO.
+  Status readFIFOLimited(FifoItem *items, size_t capacity, FifoReadResult &result);
 
   Status startTemperatureMeasurement();
   Status temperatureReady(bool &ready);
@@ -103,6 +112,8 @@ class MAX86141 {
   static const char *statusString(Status status);
 
  private:
+  Status initializeDevice(bool resetDevice);
+  void readFifoItems(FifoItem *items, uint16_t count);
   Status rawRead(uint8_t address, uint8_t &value);
   Status rawWrite(uint8_t address, uint8_t value);
   Status writeVerified(uint8_t address, uint8_t value, uint8_t verifyMask);
