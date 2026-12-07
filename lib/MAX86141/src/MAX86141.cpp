@@ -40,7 +40,18 @@ Status MAX86141::begin(bool resetDevice) {
   pinMode(chipSelectPin_, OUTPUT);
   digitalWrite(chipSelectPin_, HIGH);
   spi_.begin();
+  return initializeDevice(resetDevice);
+}
 
+Status MAX86141::beginOnSharedBus(bool resetDevice) {
+  if (spiClockHz_ == 0 || spiClockHz_ > SPI_MAX_CLOCK_HZ) return Status::SpiClockTooHigh;
+  // Do not initialize/end SPI or reconfigure any GPIO on a caller-owned bus.
+  // A failed re-probe must not retain an earlier successful initialization.
+  initialized_ = false;
+  return initializeDevice(resetDevice);
+}
+
+Status MAX86141::initializeDevice(bool resetDevice) {
   uint8_t part = 0;
   Status status = rawRead(REG_PART_ID, part);
   if (status != Status::Ok) return status;
@@ -325,11 +336,33 @@ Status MAX86141::readFIFO(FifoItem *items, size_t capacity, FifoReadResult &resu
     return Status::BufferTooSmall;
   if (result.available == 0) return Status::Ok;
 
+  readFifoItems(items, result.available);
+  result.read = result.available;
+  return Status::Ok;
+}
+
+Status MAX86141::readFIFOLimited(FifoItem *items, size_t capacity, FifoReadResult &result) {
+  result.available = result.read = 0;
+  result.overflowCount = 0;
+  if (!initialized_) return Status::NotInitialized;
+  if (items == 0 || capacity == 0 || capacity > FIFO_DEPTH) return Status::InvalidArgument;
+  Status s = fifoAvailable(result.available, result.overflowCount);
+  if (s != Status::Ok) return s;
+  if (result.overflowCount != 0) return Status::FifoOverflow;
+  const uint16_t count = result.available < capacity ? result.available : static_cast<uint16_t>(capacity);
+  if (count == 0) return Status::Ok;
+
+  readFifoItems(items, count);
+  result.read = count;
+  return Status::Ok;
+}
+
+void MAX86141::readFifoItems(FifoItem *items, uint16_t count) {
   spi_.beginTransaction(SPISettings(spiClockHz_, MSBFIRST, SPI_MODE0));
   digitalWrite(chipSelectPin_, LOW);
   spi_.transfer(REG_FIFO_DATA);
   spi_.transfer(SPI_READ_COMMAND);
-  for (uint16_t i = 0; i < result.available; ++i) {
+  for (uint16_t i = 0; i < count; ++i) {
     const uint8_t a = spi_.transfer(0x00);
     const uint8_t b = spi_.transfer(0x00);
     const uint8_t c = spi_.transfer(0x00);
@@ -339,8 +372,6 @@ Status MAX86141::readFIFO(FifoItem *items, size_t capacity, FifoReadResult &resu
   }
   digitalWrite(chipSelectPin_, HIGH);
   spi_.endTransaction();
-  result.read = result.available;
-  return Status::Ok;
 }
 
 Status MAX86141::startTemperatureMeasurement() {
