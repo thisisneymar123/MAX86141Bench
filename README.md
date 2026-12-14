@@ -1,5 +1,7 @@
 # MAX86141 工程板上电与光学验证
 
+**按用途选项目：** ESP32-S3 工程板台架验证见本仓库。只需要 MAX86141 驱动时，按平台选择 [Arduino SPI 库](https://github.com/thisisneymar123/MAX86141-Arduino) 或 [nRF52840 / Zephyr 驱动](https://github.com/thisisneymar123/MAX86141-nRF52)。独立驱动不包含本仓库的整板配置。
+
 **2026-11-10 远近双电流版：20261110-v1。** 每周期三波长各有低/高两次曝光，
 显示低电流PD1和高电流PD2，保存全部12个原始值。C8/MAX应用区已烧录并完整回读，
 方法见[双电流说明](HDR_ZH.md)，实测范围及限制见[本轮记录](HIL_HDR_2026-11-10.md)。
